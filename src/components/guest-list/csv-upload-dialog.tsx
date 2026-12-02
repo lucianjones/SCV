@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from '~/components/ui/dialog'
 import { FileDropzone } from '~/components/ui/file-dropzone'
+import { guestSideLabel } from '~/lib/constants/guest'
 import { defaultInvitesForEvents } from '~/lib/events/ceremony'
 import { api } from '~/trpc/react'
 
@@ -43,13 +44,20 @@ function PreviewTable({ rows }: PreviewTableProps) {
       <table className='w-full text-sm'>
         <thead className='sticky top-0 bg-muted'>
           <tr>
-            {['#', 'First Name', 'Last Name', 'Email', 'Household', 'Primary', 'Status'].map(
-              (h) => (
-                <th key={h} className='px-3 py-2 text-left font-medium text-muted-foreground'>
-                  {h}
-                </th>
-              )
-            )}
+            {[
+              '#',
+              'First Name',
+              'Last Name',
+              'Email',
+              'Household',
+              'Primary',
+              'Side',
+              'Status',
+            ].map((h) => (
+              <th key={h} className='px-3 py-2 text-left font-medium text-muted-foreground'>
+                {h}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -67,6 +75,13 @@ function PreviewTable({ rows }: PreviewTableProps) {
               <td className='px-3 py-2 text-muted-foreground'>{row.raw.household || '—'}</td>
               <td className='px-3 py-2 text-muted-foreground'>
                 {row.valid && row.data.primary ? 'Yes' : '—'}
+              </td>
+              <td className='px-3 py-2 text-muted-foreground'>
+                {(row.valid
+                  ? guestSideLabel(row.data.side)
+                  : typeof row.raw.side === 'string'
+                    ? row.raw.side
+                    : '') || '—'}
               </td>
               <td className='px-3 py-2'>
                 {row.valid ? (
@@ -175,7 +190,8 @@ export function CsvUploadDialog({ open, onOpenChange, events }: CsvUploadDialogP
                 imported together.
                 <span className='block'>
                   Mark one guest per household in the <code>primary</code> column (yes); otherwise
-                  the first guest listed is the primary contact.
+                  the first guest listed is the primary contact. Use the <code>side</code> column
+                  for bride or groom.
                 </span>
                 <span className='block'>
                   Phone must be E.164 format (for example: +12025550123).

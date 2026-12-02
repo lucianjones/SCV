@@ -56,6 +56,7 @@ export class PrismaGuestExportReader implements GuestExportReader {
           email: true,
           phone: true,
           ageGroup: true,
+          side: true,
           isTagAlong: true,
           isPrimaryContact: true,
           guestTagAssignments: { select: { guestTag: { select: { name: true } } } },

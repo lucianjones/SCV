@@ -49,6 +49,7 @@ const buildData = (): GuestExportData => ({
       lastName: 'Ruiz',
       email: 'jose@example.com',
       isPrimaryContact: true,
+      side: 'BRIDE' as const,
       tags: ['Family', 'Bride side'],
     }),
     guest({ id: 3, householdId: 'h1', firstName: 'Leo', lastName: 'Ruiz', ageGroup: 'CHILD' }),
@@ -97,6 +98,7 @@ describe('buildGuestListCsv', () => {
       'Household',
       'Primary Contact',
       'Age Group',
+      'Side',
       'Tag-along',
       'Tags',
       'Email',
@@ -132,6 +134,7 @@ describe('buildGuestListCsv', () => {
       'José Ruiz',
       'Yes',
       'Adult',
+      "Bride's",
       'No',
       'Bride side; Family',
       'jose@example.com',
@@ -148,10 +151,10 @@ describe('buildGuestListCsv', () => {
       '',
       'Nut allergy',
     ])
-    expect(ana?.slice(15)).toEqual(['Declined', 'No response', '', '', 'Nut allergy'])
-    expect(leo?.slice(15)).toEqual(['Not invited', 'Attending', 'Kids menu', '', 'Nut allergy'])
+    expect(ana?.slice(16)).toEqual(['Declined', 'No response', '', '', 'Nut allergy'])
+    expect(leo?.slice(16)).toEqual(['Not invited', 'Attending', 'Kids menu', '', 'Nut allergy'])
     // Another household's general answer must not leak into this one
-    expect(bea?.slice(15)).toEqual(['Attending', 'Not invited', '', '', ''])
+    expect(bea?.slice(16)).toEqual(['Attending', 'Not invited', '', '', ''])
   })
 
   it('escapes values and neutralizes spreadsheet formulas', () => {
@@ -161,6 +164,27 @@ describe('buildGuestListCsv', () => {
     const [, row] = buildGuestListCsv(data).split('\r\n')
 
     expect(row?.startsWith(`"'=HYPERLINK(""x"")","O,Neil"`)).toBe(true)
+  })
+})
+
+describe('side in the exports', () => {
+  it("labels each guest's side in the full guest list and leaves it blank when not set", () => {
+    const data = buildData()
+    data.guests = data.guests.map((g) => (g.id === 2 ? { ...g, side: 'GROOM' as const } : g))
+
+    const rows = parse(buildGuestListCsv(data))
+    const sideOf = (first: string) => rows.find((row) => row[0] === first)?.[5]
+
+    expect(sideOf('José')).toBe("Bride's")
+    expect(sideOf('Ana')).toBe("Groom's")
+    expect(sideOf('Leo')).toBe('')
+  })
+
+  it('includes the side in the per-event export too', () => {
+    const rows = parse(buildEventGuestCsv(buildData(), 'reception'))
+
+    expect(rows[0]?.[4]).toBe('Side')
+    expect(rows.find((row) => row[0] === 'José')?.[4]).toBe("Bride's")
   })
 })
 
@@ -174,14 +198,15 @@ describe('buildEventGuestCsv', () => {
         'Last Name',
         'Household',
         'Age Group',
+        'Side',
         'Plus-one',
         'RSVP',
         'Meal choice',
         'Dietary needs (household)',
       ],
-      ['José', 'Ruiz', 'José Ruiz', 'Adult', 'No', 'Attending', 'Fish', 'Nut allergy'],
-      ['Ana', 'Ruiz', 'José Ruiz', 'Adult', 'No', 'No response', '', 'Nut allergy'],
-      ['Leo', 'Ruiz', 'José Ruiz', 'Child', 'No', 'Attending', 'Kids menu', 'Nut allergy'],
+      ['José', 'Ruiz', 'José Ruiz', 'Adult', "Bride's", 'No', 'Attending', 'Fish', 'Nut allergy'],
+      ['Ana', 'Ruiz', 'José Ruiz', 'Adult', '', 'No', 'No response', '', 'Nut allergy'],
+      ['Leo', 'Ruiz', 'José Ruiz', 'Child', '', 'No', 'Attending', 'Kids menu', 'Nut allergy'],
     ])
   })
 
@@ -207,7 +232,7 @@ describe('buildEventGuestCsv', () => {
 
     const ana = parse(buildEventGuestCsv(data, 'reception')).find((row) => row[0] === 'Ana')
 
-    expect(ana).toEqual(['Ana', 'Ruiz', 'José Ruiz', 'Adult', 'No', 'Declined', '', ''])
+    expect(ana).toEqual(['Ana', 'Ruiz', 'José Ruiz', 'Adult', '', 'No', 'Declined', '', ''])
     // The full guest list keeps the saved answer as a record
     const fullRow = parse(buildGuestListCsv(data)).find((row) => row[0] === 'Ana')
     expect(fullRow?.at(-3)).toBe('Fish')
@@ -239,7 +264,7 @@ describe('guest export edge cases', () => {
 
     const jose = parse(buildGuestListCsv(data)).find((row) => row[0] === 'José')
 
-    expect(jose?.[8]).toBe('+15551234567')
+    expect(jose?.[9]).toBe('+15551234567')
   })
 })
 
@@ -285,8 +310,8 @@ describe('guest export review cases', () => {
     const leo = parse(buildGuestListCsv(data)).find((row) => row[0] === 'Leo')
     const eventLeo = parse(buildEventGuestCsv(data, 'ceremony')).find((row) => row[0] === 'Leo')
 
-    expect(leo?.[15]).toBe('Invited')
-    expect(eventLeo?.[5]).toBe('Invited')
+    expect(leo?.[16]).toBe('Invited')
+    expect(eventLeo?.[6]).toBe('Invited')
   })
 
   it('makes repeated headers unique', () => {
@@ -326,12 +351,12 @@ describe('guest export review cases', () => {
     expect(zed?.[2]).toBe('Amy Young')
     // Age group unknown, household has no saved address
     expect(zed?.[4]).toBe('')
-    expect(zed?.slice(9, 15)).toEqual(['', '', '', '', '', ''])
+    expect(zed?.slice(10, 16)).toEqual(['', '', '', '', '', ''])
     // No invitations at all
-    expect(zed?.slice(15, 17)).toEqual(['Not invited', 'Not invited'])
+    expect(zed?.slice(16, 18)).toEqual(['Not invited', 'Not invited'])
     // Tag-along flag and an unknown RSVP value passes through unchanged
-    expect(amy?.[5]).toBe('Yes')
-    expect(amy?.[15]).toBe('Maybe')
+    expect(amy?.[6]).toBe('Yes')
+    expect(amy?.[16]).toBe('Maybe')
   })
 
   it('counts invited and attending guests for one event', () => {

@@ -29,6 +29,27 @@ const optionalHousehold = z
   .optional()
   .transform((v) => (v?.trim() ? v.trim() : undefined))
 
+/**
+ * Accepts bride / groom in the ways people write them ("Bride", "bride's", "B", "Groom's", "G").
+ * Blank means not set. Anything else is passed on unchanged so the enum rejects it with a message.
+ */
+const normalizeSide = (value: unknown): unknown => {
+  if (typeof value !== 'string') return value
+  const text = value
+    .trim()
+    .toLowerCase()
+    .replace(/['\u2019]s?$/, '')
+  if (!text) return undefined
+  if (['bride', 'brides', 'b'].includes(text)) return 'BRIDE'
+  if (['groom', 'grooms', 'g'].includes(text)) return 'GROOM'
+  return text
+}
+
+const optionalSide = z.preprocess(
+  normalizeSide,
+  z.enum(['BRIDE', 'GROOM'], { message: 'Side must be bride or groom' }).optional()
+)
+
 const optionalPrimary = z
   .string()
   .optional()
@@ -58,6 +79,8 @@ export const guestCsvRowSchema = z.object({
   household: optionalHousehold,
   /** Marks the household's primary contact (yes/true/1/x). Defaults to the first row. */
   primary: optionalPrimary,
+  /** Bride's or groom's guest. Blank leaves it unset. */
+  side: optionalSide,
 })
 
 // ---------------------------------------------------------------------------
@@ -93,14 +116,15 @@ const TEMPLATE_HEADERS = [
   'notes',
   'household',
   'primary',
+  'side',
 ]
 
 // Rows that share a household value are imported together; blank household = their own household.
 const TEMPLATE_CSV =
   TEMPLATE_HEADERS.join(',') +
-  '\nJohn,Smith,john@example.com,+12025550123,ADULT,123 Main St,,New York,NY,10001,USA,,Smith,yes' +
-  '\nJane,Smith,,,,,,,,,,,Smith,' +
-  '\nAlex,Doe,,,,,,,,,,,,\n'
+  '\nJohn,Smith,john@example.com,+12025550123,ADULT,123 Main St,,New York,NY,10001,USA,,Smith,yes,bride' +
+  '\nJane,Smith,,,,,,,,,,,Smith,,bride' +
+  '\nAlex,Doe,,,,,,,,,,,,,groom\n'
 
 export function downloadGuestCsvTemplate() {
   const blob = new Blob([TEMPLATE_CSV], { type: 'text/csv' })
@@ -166,6 +190,7 @@ export type CsvHouseholdPayload = Partial<Record<HouseholdField, string>> & {
     phone?: string
     ageGroup: GuestCsvRowOutput['ageGroup']
     isPrimaryContact: boolean
+    side?: 'BRIDE' | 'GROOM'
     tagIds: string[]
     invites: Record<string, string>
   }>
@@ -214,6 +239,7 @@ export function buildHouseholdPayloads(
         phone: data.phone,
         ageGroup: data.ageGroup,
         isPrimaryContact: index === primaryIndex,
+        side: data.side,
         tagIds: [],
         invites,
       })),
@@ -229,12 +255,13 @@ export function buildHouseholdPayloads(
 // Parsing
 // ---------------------------------------------------------------------------
 
-/** Accept "Household"/"Primary" in any case; other headers keep their exact (camelCase) names. */
+/** Accept "Household"/"Primary"/"Side" in any case; other headers keep their exact (camelCase) names. */
 const normalizeHeader = (header: string): string => {
   const trimmed = header.trim()
   const lower = trimmed.toLowerCase()
   if (lower === 'household') return 'household'
   if (lower === 'primary') return 'primary'
+  if (lower === 'side') return 'side'
   return trimmed
 }
 

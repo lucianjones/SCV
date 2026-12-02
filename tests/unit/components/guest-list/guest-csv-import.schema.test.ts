@@ -585,4 +585,75 @@ describe('household grouping', () => {
     expect(result.data?.households).toHaveLength(2)
     expect(result.data?.households[0]?.guestParty).toHaveLength(2)
   })
+
+  describe('side column', () => {
+    it.each([
+      ['bride', 'BRIDE'],
+      ['Bride', 'BRIDE'],
+      ["bride's", 'BRIDE'],
+      ['Brides', 'BRIDE'],
+      ['B', 'BRIDE'],
+      ['groom', 'GROOM'],
+      ["Groom's", 'GROOM'],
+      ['G', 'GROOM'],
+    ])('reads "%s" as %s', (value, expected) => {
+      const result = guestCsvRowSchema.safeParse({ firstName: 'A', lastName: 'B', side: value })
+      expect(result.success).toBe(true)
+      expect(result.data?.side).toBe(expected)
+    })
+
+    it('accepts a curly apostrophe, as pasted from a spreadsheet (Bride\u2019s)', () => {
+      const result = guestCsvRowSchema.safeParse({
+        firstName: 'A',
+        lastName: 'B',
+        side: 'Bride\u2019s',
+      })
+      expect(result.data?.side).toBe('BRIDE')
+    })
+
+    it('leaves the side unset when the cell is blank or the column is missing', () => {
+      expect(
+        guestCsvRowSchema.safeParse({ firstName: 'A', lastName: 'B', side: '  ' }).data?.side
+      ).toBeUndefined()
+      expect(
+        guestCsvRowSchema.safeParse({ firstName: 'A', lastName: 'B' }).data?.side
+      ).toBeUndefined()
+    })
+
+    it('rejects anything else with a clear message so typos are not silently dropped', () => {
+      const result = guestCsvRowSchema.safeParse({ firstName: 'A', lastName: 'B', side: 'both' })
+      expect(result.success).toBe(false)
+      expect(result.error?.issues.map((issue) => issue.message)).toContain(
+        'Side must be bride or groom'
+      )
+    })
+
+    it('imports the side per guest, accepts the header in any case, and passes it to the server', async () => {
+      const parsed = await parseCsvFile(
+        makeCsvFile(
+          [
+            'firstName,lastName,household,Side',
+            'John,Smith,Smith,Bride',
+            'Jane,Smith,Smith,groom',
+            'Alex,Doe,,',
+          ].join('\n')
+        )
+      )
+      const valid = parsed.filter((row): row is ValidParsedCsvRow => row.valid)
+
+      expect(valid).toHaveLength(3)
+      const payloads = buildHouseholdPayloads(valid, INVITES)
+      expect(payloads[0]?.guestParty.map((guest) => guest.side)).toEqual(['BRIDE', 'GROOM'])
+      expect(payloads[1]?.guestParty[0]?.side).toBeUndefined()
+      expect(bulkCreateHouseholdsSchema.safeParse({ households: payloads }).success).toBe(true)
+    })
+
+    it('flags a row with an unrecognised side as invalid in the preview', async () => {
+      const parsed = await parseCsvFile(
+        makeCsvFile(['firstName,lastName,side', 'John,Smith,both', 'Jane,Smith,bride'].join('\n'))
+      )
+
+      expect(parsed.map((row) => row.valid)).toEqual([false, true])
+    })
+  })
 })

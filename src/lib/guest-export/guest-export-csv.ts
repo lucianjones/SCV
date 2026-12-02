@@ -1,4 +1,5 @@
-import type { GuestAgeGroup } from '@prisma/client'
+import type { GuestAgeGroup, GuestSide } from '@prisma/client'
+import { guestSideLabel } from '~/lib/constants/guest'
 import { RSVP_STATUS, type RsvpStatus } from '~/lib/constants/rsvp'
 import { toCsv } from '~/lib/csv'
 
@@ -41,6 +42,8 @@ export type GuestExportGuest = {
   email: string | null
   phone: string | null
   ageGroup: GuestAgeGroup | null
+  /** Bride's or groom's guest; null or absent when not set. */
+  side?: GuestSide | null
   isTagAlong: boolean
   isPrimaryContact: boolean
   tags: string[]
@@ -200,6 +203,8 @@ const sortRows = (guests: readonly GuestExportGuest[], index: Index): GuestExpor
 const ageGroupLabel = (guest: GuestExportGuest): string =>
   guest.ageGroup ? AGE_GROUP_LABELS[guest.ageGroup] : ''
 
+const sideLabel = (guest: GuestExportGuest): string => guestSideLabel(guest.side)
+
 /**
  * Whole wedding: one row per guest with contact details, mailing address, an
  * RSVP column per event and a column per RSVP question.
@@ -219,6 +224,7 @@ export const buildGuestListCsv = (data: GuestExportData): string => {
     'Household',
     'Primary Contact',
     'Age Group',
+    'Side',
     'Tag-along',
     'Tags',
     'Email',
@@ -241,6 +247,7 @@ export const buildGuestListCsv = (data: GuestExportData): string => {
       index.householdLabel(guest),
       yesNo(guest.isPrimaryContact),
       ageGroupLabel(guest),
+      sideLabel(guest),
       yesNo(guest.isTagAlong),
       [...guest.tags].sort((a, b) => a.localeCompare(b)).join('; '),
       guest.email ?? '',
@@ -283,6 +290,7 @@ export const buildEventGuestCsv = (data: GuestExportData, eventId: string): stri
     'Last Name',
     'Household',
     'Age Group',
+    'Side',
     // "Tag-along" is app vocabulary; vendors know it as a plus-one
     'Plus-one',
     'RSVP',
@@ -306,6 +314,7 @@ export const buildEventGuestCsv = (data: GuestExportData, eventId: string): stri
       guest.lastName,
       index.householdLabel(guest),
       ageGroupLabel(guest),
+      sideLabel(guest),
       yesNo(guest.isTagAlong),
       rsvpLabel(rsvp, event),
       ...orderedQuestions.map((question) => (hasDeclined ? '' : index.answer(guest, question))),
