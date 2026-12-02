@@ -27,6 +27,25 @@ import type { Household, HouseholdSearchResult } from '~/server/domains/househol
 import { InvitationRepository } from '~/server/domains/invitation/invitation.repository'
 import type { WebsiteRepository } from '~/server/domains/website/website.repository'
 
+/**
+ * Guests may only share an email address if neither has one stored: the database enforces one
+ * guest per (wedding, email). Surface that as a clear conflict instead of a generic failure.
+ */
+const rethrowDuplicateEmail = (error: unknown): never => {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === 'P2002' &&
+    !(error instanceof TRPCError)
+  ) {
+    throw new TRPCError({
+      code: 'CONFLICT',
+      message: 'Another guest already uses one of those email addresses.',
+    })
+  }
+  throw error
+}
+
 export class HouseholdManagementService {
   constructor(
     private householdRepo: HouseholdRepository,
@@ -165,132 +184,136 @@ export class HouseholdManagementService {
       weddingId
     )
 
-    return this.db.$transaction(async (tx) => {
-      const txHouseholdRepo = new HouseholdRepository(tx)
-      const txGuestRepo = new GuestRepository(tx)
-      const txInvitationRepo = new InvitationRepository(tx)
-      const txGiftRepo = new GiftRepository(tx)
-      // Defaults for guests created without explicit invitations: invited to the ceremony, not
-      // invited to the other events.
-      let defaultInvites: Array<readonly [string, string]> | undefined
-      const getDefaultInvites = async () => {
-        defaultInvites ??= Object.entries(
-          defaultInvitesForEvents(
-            await tx.event.findMany({
-              where: { weddingId },
-              orderBy: { createdAt: 'asc' },
-              select: { id: true, name: true },
-            })
-          )
-        )
-        return defaultInvites
-      }
-
-      const updatedHousehold = await txHouseholdRepo.update(data.householdId, {
-        address1: data.address1 ?? undefined,
-        address2: data.address2 ?? undefined,
-        city: data.city ?? undefined,
-        state: data.state ?? undefined,
-        country: data.country ?? undefined,
-        zipCode: data.zipCode ?? undefined,
-        likelihoodOfAttending: data.likelihoodOfAttending ?? undefined,
-        notes: data.notes ?? undefined,
-      })
-
-      if (data.deletedGuests && data.deletedGuests.length > 0) {
-        await txGuestRepo.deleteMany(data.deletedGuests)
-      }
-
-      await txGuestRepo.clearPrimaryContactsByHousehold(data.householdId)
-
-      const updatedGuests = await Promise.all(
-        data.guestParty.map(async (guest) => {
-          const isTagAlong = guest.isTagAlong ?? false
-          const inviteEntries = Object.entries(guest.invites)
-          const defaultInviteEntries =
-            !guest.guestId && inviteEntries.length === 0 ? await getDefaultInvites() : inviteEntries
-          const invitations = defaultInviteEntries.map(([eventId, rsvp]) => ({
-            eventId,
-            rsvp,
-            weddingId,
-          }))
-
-          const updatedGuest = await txGuestRepo.upsert(
-            guest.guestId,
-            {
-              firstName: guest.firstName,
-              lastName: guest.lastName,
-              email: guest.email ?? null,
-              phone: guest.phone ?? null,
-              householdId: data.householdId,
-              weddingId,
-              isPrimaryContact: isTagAlong ? false : (guest.isPrimaryContact ?? false),
-              ageGroup: guest.ageGroup ?? null,
-              isTagAlong,
-            },
-            invitations
-          )
-
-          if (isTagAlong && guest.guestId) {
-            const allowedEventIds = Object.keys(guest.invites)
-            if (allowedEventIds.length > 0) {
-              await txInvitationRepo.deleteByGuestExcludingEvents(guest.guestId, allowedEventIds)
-            } else {
-              await txInvitationRepo.deleteByGuest(guest.guestId)
-            }
-          }
-
-          if (guest.tagIds !== undefined) {
-            await txGuestRepo.updateTags(updatedGuest.id, guest.tagIds)
-          }
-
-          if (guest.guestId) {
-            await Promise.all(
-              Object.entries(guest.invites).map(([inviteEventId, inputRsvp]) =>
-                txInvitationRepo.update(guest.guestId ?? updatedGuest.id, inviteEventId, {
-                  rsvp: inputRsvp,
-                })
-              )
+    return this.db
+      .$transaction(async (tx) => {
+        const txHouseholdRepo = new HouseholdRepository(tx)
+        const txGuestRepo = new GuestRepository(tx)
+        const txInvitationRepo = new InvitationRepository(tx)
+        const txGiftRepo = new GiftRepository(tx)
+        // Defaults for guests created without explicit invitations: invited to the ceremony, not
+        // invited to the other events.
+        let defaultInvites: Array<readonly [string, string]> | undefined
+        const getDefaultInvites = async () => {
+          defaultInvites ??= Object.entries(
+            defaultInvitesForEvents(
+              await tx.event.findMany({
+                where: { weddingId },
+                orderBy: { createdAt: 'asc' },
+                select: { id: true, name: true },
+              })
             )
-          }
+          )
+          return defaultInvites
+        }
 
-          const guestWithTags = await txGuestRepo.findByIdWithInvitations(updatedGuest.id)
-
-          if (!guestWithTags) {
-            throw new TRPCError({
-              code: 'INTERNAL_SERVER_ERROR',
-              message: 'Failed to refetch guest after update',
-            })
-          }
-
-          return guestWithTags
+        const updatedHousehold = await txHouseholdRepo.update(data.householdId, {
+          address1: data.address1 ?? undefined,
+          address2: data.address2 ?? undefined,
+          city: data.city ?? undefined,
+          state: data.state ?? undefined,
+          country: data.country ?? undefined,
+          zipCode: data.zipCode ?? undefined,
+          likelihoodOfAttending: data.likelihoodOfAttending ?? undefined,
+          notes: data.notes ?? undefined,
         })
-      )
 
-      if (!updatedHousehold || !updatedGuests) {
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Failed to update guests',
-        })
-      }
+        if (data.deletedGuests && data.deletedGuests.length > 0) {
+          await txGuestRepo.deleteMany(data.deletedGuests)
+        }
 
-      const updatedGifts = await Promise.all(
-        data.gifts.map(async (gift) => {
-          return txGiftRepo.upsert({
-            householdId: data.householdId,
-            eventId: gift.eventId,
-            description: gift.description,
-            thankyou: gift.thankyou ?? false,
+        await txGuestRepo.clearPrimaryContactsByHousehold(data.householdId)
+
+        const updatedGuests = await Promise.all(
+          data.guestParty.map(async (guest) => {
+            const isTagAlong = guest.isTagAlong ?? false
+            const inviteEntries = Object.entries(guest.invites)
+            const defaultInviteEntries =
+              !guest.guestId && inviteEntries.length === 0
+                ? await getDefaultInvites()
+                : inviteEntries
+            const invitations = defaultInviteEntries.map(([eventId, rsvp]) => ({
+              eventId,
+              rsvp,
+              weddingId,
+            }))
+
+            const updatedGuest = await txGuestRepo.upsert(
+              guest.guestId,
+              {
+                firstName: guest.firstName,
+                lastName: guest.lastName,
+                email: guest.email ?? null,
+                phone: guest.phone ?? null,
+                householdId: data.householdId,
+                weddingId,
+                isPrimaryContact: isTagAlong ? false : (guest.isPrimaryContact ?? false),
+                ageGroup: guest.ageGroup ?? null,
+                isTagAlong,
+              },
+              invitations
+            )
+
+            if (isTagAlong && guest.guestId) {
+              const allowedEventIds = Object.keys(guest.invites)
+              if (allowedEventIds.length > 0) {
+                await txInvitationRepo.deleteByGuestExcludingEvents(guest.guestId, allowedEventIds)
+              } else {
+                await txInvitationRepo.deleteByGuest(guest.guestId)
+              }
+            }
+
+            if (guest.tagIds !== undefined) {
+              await txGuestRepo.updateTags(updatedGuest.id, guest.tagIds)
+            }
+
+            if (guest.guestId) {
+              await Promise.all(
+                Object.entries(guest.invites).map(([inviteEventId, inputRsvp]) =>
+                  txInvitationRepo.update(guest.guestId ?? updatedGuest.id, inviteEventId, {
+                    rsvp: inputRsvp,
+                  })
+                )
+              )
+            }
+
+            const guestWithTags = await txGuestRepo.findByIdWithInvitations(updatedGuest.id)
+
+            if (!guestWithTags) {
+              throw new TRPCError({
+                code: 'INTERNAL_SERVER_ERROR',
+                message: 'Failed to refetch guest after update',
+              })
+            }
+
+            return guestWithTags
           })
-        })
-      )
+        )
 
-      return {
-        household: updatedHousehold,
-        guests: updatedGuests,
-        gifts: updatedGifts,
-      }
-    })
+        if (!updatedHousehold || !updatedGuests) {
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'Failed to update guests',
+          })
+        }
+
+        const updatedGifts = await Promise.all(
+          data.gifts.map(async (gift) => {
+            return txGiftRepo.upsert({
+              householdId: data.householdId,
+              eventId: gift.eventId,
+              description: gift.description,
+              thankyou: gift.thankyou ?? false,
+            })
+          })
+        )
+
+        return {
+          household: updatedHousehold,
+          guests: updatedGuests,
+          gifts: updatedGifts,
+        }
+      })
+      .catch(rethrowDuplicateEmail)
   }
 
   async deleteHousehold(

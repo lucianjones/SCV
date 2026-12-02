@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { toast } from 'sonner'
 import GuestsView from '~/components/guest-list/guests-view'
 import type { HouseholdWithGuests } from '~/server/application/dashboard/dashboard.types'
 
@@ -7,8 +8,13 @@ const mockRefresh = jest.fn()
 const mockHouseholdUpdateMutate = jest.fn()
 const mockDashboardInvalidate = jest.fn()
 let shouldMutationFail = false
+let mutationError: unknown
 let deferMutationResolution = false
 let pendingMutationSuccess: (() => void) | undefined
+
+jest.mock('sonner', () => ({
+  toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() },
+}))
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -105,13 +111,13 @@ jest.mock('~/trpc/react', () => ({
             payload: unknown,
             options?: {
               onSuccess?: () => void
-              onError?: () => void
+              onError?: (error?: unknown) => void
             }
           ) => {
             mockHouseholdUpdateMutate(payload)
 
             const resolveSuccess = () => options?.onSuccess?.()
-            const resolveError = () => options?.onError?.()
+            const resolveError = () => options?.onError?.(mutationError)
 
             if (deferMutationResolution) {
               pendingMutationSuccess = resolveSuccess
@@ -433,6 +439,11 @@ const _householdsWithCountries: HouseholdWithGuests[] = [
   },
 ]
 
+// The contact editor shows one email/phone pair per household member; the first is guest 1.
+const getEmailInput = (index = 0) =>
+  screen.getAllByRole('textbox', { name: 'Email' })[index] as HTMLElement
+const queryEmailInputs = () => screen.queryAllByRole('textbox', { name: 'Email' })
+
 describe('GuestsView', () => {
   beforeEach(() => {
     mockToggleGuestForm.mockReset()
@@ -440,9 +451,11 @@ describe('GuestsView', () => {
     mockHouseholdUpdateMutate.mockReset()
     mockDashboardInvalidate.mockReset()
     shouldMutationFail = false
+    mutationError = undefined
     deferMutationResolution = false
     pendingMutationSuccess = undefined
     mockTagsData = []
+    jest.mocked(toast.error).mockClear()
   })
 
   it('should save canonical household guest party when members modal is saved from a filtered list', async () => {
@@ -489,7 +502,7 @@ describe('GuestsView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit Contact & Address' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), {
+    fireEvent.change(getEmailInput(), {
       target: { value: 'late-success@example.com' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -647,7 +660,7 @@ describe('GuestsView', () => {
     fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
 
     expect(screen.getByText('alex@example.com')).toBeInTheDocument()
-    expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument()
+    expect(queryEmailInputs()).toHaveLength(0)
     expect(screen.getByRole('button', { name: 'Edit Contact & Address' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Edit Notes' })).toBeInTheDocument()
     expect(
@@ -705,7 +718,7 @@ describe('GuestsView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit Contact & Address' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), {
+    fireEvent.change(getEmailInput(), {
       target: { value: 'draft-only@example.com' },
     })
 
@@ -728,7 +741,7 @@ describe('GuestsView', () => {
     })
 
     expect(screen.getAllByText('Taylor Rivera').length).toBeGreaterThan(0)
-    expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue('draft-only@example.com')
+    expect(getEmailInput()).toHaveValue('draft-only@example.com')
   }, 10000)
 
   it('should updates drawer party members after adding member in modal and saving', async () => {
@@ -904,7 +917,7 @@ describe('GuestsView', () => {
     fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit Contact & Address' }))
 
-    const emailInput = screen.getByRole('textbox', { name: 'Email' })
+    const emailInput = getEmailInput()
     fireEvent.change(emailInput, { target: { value: 'updated@example.com' } })
 
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
@@ -918,10 +931,97 @@ describe('GuestsView', () => {
       expect(mockDashboardInvalidate).toHaveBeenCalled()
     })
 
-    expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument()
+    expect(queryEmailInputs()).toHaveLength(0)
     expect(screen.getByText('updated@example.com')).toBeInTheDocument()
     expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+  })
+
+  it("lets each member's own email and phone be edited and saved, leaving the others untouched", async () => {
+    render(
+      <GuestsView
+        events={events}
+        households={households}
+        selectedEventId='event-1'
+        setPrefillHousehold={jest.fn()}
+        setPrefillEvent={jest.fn()}
+        onImportClick={jest.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Contact & Address' }))
+
+    // One email and one phone field per household member.
+    expect(queryEmailInputs()).toHaveLength(2)
+    expect(document.querySelector('input[name="phone-1"]')).not.toBeNull()
+    expect(document.querySelector('input[name="phone-2"]')).not.toBeNull()
+
+    fireEvent.change(getEmailInput(1), { target: { value: 'jamie.new@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(mockHouseholdUpdateMutate).toHaveBeenCalled())
+    const payload = mockHouseholdUpdateMutate.mock.calls[0]?.[0] as {
+      guestParty: Array<{ guestId: number; email: string | null }>
+    }
+    expect(payload.guestParty.find((guest) => guest.guestId === 1)?.email).toBe('alex@example.com')
+    expect(payload.guestParty.find((guest) => guest.guestId === 2)?.email).toBe(
+      'jamie.new@example.com'
+    )
+    expect(screen.getByText('jamie.new@example.com')).toBeInTheDocument()
+  })
+
+  it("clears a member's email when the field is emptied", async () => {
+    render(
+      <GuestsView
+        events={events}
+        households={households}
+        selectedEventId='event-1'
+        setPrefillHousehold={jest.fn()}
+        setPrefillEvent={jest.fn()}
+        onImportClick={jest.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Contact & Address' }))
+    fireEvent.change(getEmailInput(0), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(mockHouseholdUpdateMutate).toHaveBeenCalled())
+    const payload = mockHouseholdUpdateMutate.mock.calls[0]?.[0] as {
+      guestParty: Array<{ guestId: number; email: string | null }>
+    }
+    expect(payload.guestParty.find((guest) => guest.guestId === 1)?.email).toBeNull()
+  })
+
+  it('tells the user when an email is already used by another guest', async () => {
+    shouldMutationFail = true
+    mutationError = {
+      data: { code: 'CONFLICT' },
+      message: 'Another guest already uses one of those email addresses.',
+    }
+    render(
+      <GuestsView
+        events={events}
+        households={households}
+        selectedEventId='event-1'
+        setPrefillHousehold={jest.fn()}
+        setPrefillEvent={jest.fn()}
+        onImportClick={jest.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Contact & Address' }))
+    fireEvent.change(getEmailInput(1), { target: { value: 'taken@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'Another guest already uses one of those email addresses.'
+      )
+    )
   })
 
   it('should discard dirty changes and restore baseline values', () => {
@@ -945,7 +1045,7 @@ describe('GuestsView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
 
-    expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument()
+    expect(queryEmailInputs()).toHaveLength(0)
     expect(screen.getByText('Vegetarian meals only')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
   })
@@ -966,13 +1066,13 @@ describe('GuestsView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit Contact & Address' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), {
+    fireEvent.change(getEmailInput(), {
       target: { value: 'failed-save@example.com' },
     })
 
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
-    expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue('failed-save@example.com')
+    expect(getEmailInput()).toHaveValue('failed-save@example.com')
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument()
   })
 
@@ -1001,9 +1101,9 @@ describe('GuestsView', () => {
     fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit Contact & Address' }))
 
-    expect(document.querySelector('input[name="phone"]')).toHaveValue('')
+    expect(document.querySelector('input[name="phone-1"]')).toHaveValue('')
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), {
+    fireEvent.change(getEmailInput(), {
       target: { value: 'legacy-fixed@example.com' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -1081,7 +1181,7 @@ describe('GuestsView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit Contact & Address' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), {
+    fireEvent.change(getEmailInput(), {
       target: { value: 'temp@example.com' },
     })
 
@@ -1089,9 +1189,9 @@ describe('GuestsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
 
     fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
-    expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument()
+    expect(queryEmailInputs()).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: 'Edit Contact & Address' }))
-    expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue('alex@example.com')
+    expect(getEmailInput()).toHaveValue('alex@example.com')
   })
 
   it('should open another household in display mode with fresh values after closing edit', () => {
@@ -1108,7 +1208,7 @@ describe('GuestsView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit Contact & Address' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), {
+    fireEvent.change(getEmailInput(), {
       target: { value: 'temp@example.com' },
     })
 
@@ -1116,7 +1216,7 @@ describe('GuestsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
     fireEvent.click(screen.getByRole('button', { name: /select brooke chen household/i }))
 
-    expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument()
+    expect(queryEmailInputs()).toHaveLength(0)
     expect(screen.getByText('brooke@example.com')).toBeInTheDocument()
   })
 

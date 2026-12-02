@@ -226,6 +226,52 @@ describe('HouseholdManagementService', () => {
     )
   })
 
+  it('reports a duplicate guest email as a conflict instead of a generic failure', async () => {
+    mockGuestUpsert.mockRejectedValueOnce(
+      Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
+    )
+
+    await expect(
+      service.updateHouseholdWithGuests(actorContext, 'wedding-123', {
+        householdId: 'household-123',
+        guestParty: [
+          {
+            guestId: 1,
+            firstName: 'John',
+            lastName: 'Doe',
+            email: 'taken@example.com',
+            invites: { 'event-123': 'Attending' },
+            tagIds: [],
+          },
+        ],
+        gifts: [],
+      })
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: 'Another guest already uses one of those email addresses.',
+    })
+  })
+
+  it('does not disguise unrelated failures as email conflicts', async () => {
+    mockGuestUpsert.mockRejectedValueOnce(new Error('database unavailable'))
+
+    await expect(
+      service.updateHouseholdWithGuests(actorContext, 'wedding-123', {
+        householdId: 'household-123',
+        guestParty: [
+          {
+            guestId: 1,
+            firstName: 'John',
+            lastName: 'Doe',
+            invites: { 'event-123': 'Attending' },
+            tagIds: [],
+          },
+        ],
+        gifts: [],
+      })
+    ).rejects.toThrow('database unavailable')
+  })
+
   it('updates household, guests, invitations, and gifts via repositories', async () => {
     await service.updateHouseholdWithGuests(actorContext, 'wedding-123', {
       householdId: 'household-123',

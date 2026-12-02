@@ -30,9 +30,11 @@ import type { CommunicationLogEntry } from '~/server/domains/communication-log/c
 import { api } from '~/trpc/react'
 import type { RouterOutputs } from '~/trpc/shared'
 
+/** Each household member's own contact details, keyed by guest id. */
+export type GuestContactDraft = Record<number, { email: string; phone: string }>
+
 export type DrawerDraft = {
-  email: string
-  phone: string
+  guestContacts: GuestContactDraft
   address1: string
   address2: string
   city: string
@@ -158,11 +160,6 @@ export function GuestDetailPanelContent(props: Readonly<GuestDetailPanelContentP
     isTagAlong: guest.isTagAlong ?? false,
   }))
 
-  const primaryContact = useMemo(
-    () => selectedHousehold.guests.find((guest) => guest.isPrimaryContact),
-    [selectedHousehold]
-  )
-
   const updateDraft = <K extends keyof DrawerDraft>(key: K, value: DrawerDraft[K]) => {
     setDrawerDraft((draft) => ({ ...draft, [key]: value }))
   }
@@ -265,8 +262,6 @@ export function GuestDetailPanelContent(props: Readonly<GuestDetailPanelContentP
           onToggleEdit={() => toggleEditingSection('contactAddress')}
           drawerDraft={drawerDraft}
           updateDraft={updateDraft}
-          primaryContactEmail={primaryContact?.email}
-          primaryContactPhone={primaryContact?.phone}
           selectedHousehold={selectedHousehold}
         />
 
@@ -561,21 +556,22 @@ type ContactAddressSectionProps = {
   onToggleEdit: () => void
   drawerDraft: DrawerDraft
   updateDraft: DraftUpdater
-  primaryContactEmail: string | null | undefined
-  primaryContactPhone: string | null | undefined
   selectedHousehold: HouseholdWithGuests
 }
 
 function ContactAddressSection(props: Readonly<ContactAddressSectionProps>) {
-  const {
-    isEditing,
-    onToggleEdit,
-    drawerDraft,
-    updateDraft,
-    primaryContactEmail,
-    primaryContactPhone,
-    selectedHousehold,
-  } = props
+  const { isEditing, onToggleEdit, drawerDraft, updateDraft, selectedHousehold } = props
+
+  const updateGuestContact = (guestId: number, field: 'email' | 'phone', value: string) => {
+    updateDraft('guestContacts', {
+      ...drawerDraft.guestContacts,
+      [guestId]: {
+        email: drawerDraft.guestContacts[guestId]?.email ?? '',
+        phone: drawerDraft.guestContacts[guestId]?.phone ?? '',
+        [field]: value,
+      },
+    })
+  }
 
   const addressFields = [
     selectedHousehold.address1,
@@ -601,32 +597,48 @@ function ContactAddressSection(props: Readonly<ContactAddressSectionProps>) {
           </button>
         }
       >
+        <div className='space-y-3'>
+          {selectedHousehold.guests.map((guest) => (
+            <fieldset key={guest.id} className='space-y-2 rounded-md border border-border/60 p-3'>
+              <legend className='px-1 text-sm'>
+                {guest.firstName} {guest.lastName}
+                {guest.isPrimaryContact ? (
+                  <span className='ml-1.5 font-mono text-[0.55rem] text-foreground/55 uppercase tracking-widest'>
+                    Primary
+                  </span>
+                ) : null}
+              </legend>
+              <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
+                <label className='space-y-1'>
+                  <span className='font-mono text-[0.55rem] text-foreground/55 uppercase tracking-widest'>
+                    Email
+                  </span>
+                  <input
+                    name={`email-${guest.id}`}
+                    type='email'
+                    autoComplete='off'
+                    value={drawerDraft.guestContacts[guest.id]?.email ?? ''}
+                    onChange={(event) => updateGuestContact(guest.id, 'email', event.target.value)}
+                    className='h-9 w-full rounded-md border border-border/70 bg-background px-2.5 text-sm'
+                  />
+                </label>
+                {/* biome-ignore lint/a11y/noLabelWithoutControl: PhoneInput renders a nested input element */}
+                <label className='space-y-1'>
+                  <span className='font-mono text-[0.55rem] text-foreground/55 uppercase tracking-widest'>
+                    Phone
+                  </span>
+                  <PhoneInput
+                    name={`phone-${guest.id}`}
+                    value={drawerDraft.guestContacts[guest.id]?.phone || undefined}
+                    onChange={(nextValue) => updateGuestContact(guest.id, 'phone', nextValue ?? '')}
+                    className='w-full'
+                  />
+                </label>
+              </div>
+            </fieldset>
+          ))}
+        </div>
         <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
-          <label className='space-y-1'>
-            <span className='font-mono text-[0.55rem] text-foreground/55 uppercase tracking-widest'>
-              Email
-            </span>
-            <input
-              name='email'
-              type='email'
-              autoComplete='email'
-              value={drawerDraft.email}
-              onChange={(event) => updateDraft('email', event.target.value)}
-              className='h-9 w-full rounded-md border border-border/70 bg-background px-2.5 text-sm'
-            />
-          </label>
-          {/* biome-ignore lint/a11y/noLabelWithoutControl: PhoneInput renders a nested input element */}
-          <label className='space-y-1'>
-            <span className='font-mono text-[0.55rem] text-foreground/55 uppercase tracking-widest'>
-              Phone
-            </span>
-            <PhoneInput
-              name='phone'
-              value={drawerDraft.phone || undefined}
-              onChange={(nextValue) => updateDraft('phone', nextValue ?? '')}
-              className='w-full'
-            />
-          </label>
           <label className='space-y-1 sm:col-span-2'>
             <span className='font-mono text-[0.55rem] text-foreground/55 uppercase tracking-widest'>
               Address 1
@@ -726,17 +738,25 @@ function ContactAddressSection(props: Readonly<ContactAddressSectionProps>) {
       }
     >
       <dl className='grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2'>
-        <div>
+        <div className='space-y-2 sm:col-span-2'>
           <dt className='font-mono text-[0.55rem] text-foreground/55 uppercase tracking-widest'>
-            Email
+            Email &amp; phone
           </dt>
-          <dd className='text-foreground/85'>{primaryContactEmail ?? 'Not provided'}</dd>
-        </div>
-        <div>
-          <dt className='font-mono text-[0.55rem] text-foreground/55 uppercase tracking-widest'>
-            Phone
-          </dt>
-          <dd className='text-foreground/85'>{primaryContactPhone ?? 'Not provided'}</dd>
+          <dd>
+            <ul className='space-y-1.5'>
+              {selectedHousehold.guests.map((guest) => (
+                <li key={guest.id} className='text-foreground/85'>
+                  <span>
+                    {guest.firstName} {guest.lastName}
+                  </span>
+                  <span className='flex flex-wrap gap-x-3 text-foreground/65 text-sm'>
+                    <span>{guest.email ?? 'Not provided'}</span>
+                    <span>{guest.phone ?? 'Not provided'}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </dd>
         </div>
         <div className='sm:col-span-2'>
           <dt className='font-mono text-[0.55rem] text-foreground/55 uppercase tracking-widest'>

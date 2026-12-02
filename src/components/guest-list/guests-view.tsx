@@ -79,8 +79,7 @@ export default function GuestsView({
   const [showDeleteHouseholdDialog, setShowDeleteHouseholdDialog] = useState(false)
   const [editingSections, setEditingSections] = useState<Set<'contactAddress' | 'notes'>>(new Set())
   const [drawerDraft, setDrawerDraft] = useState<DrawerDraft>({
-    email: '',
-    phone: '',
+    guestContacts: {},
     address1: '',
     address2: '',
     city: '',
@@ -91,8 +90,7 @@ export default function GuestsView({
     likelihoodOfAttending: null,
   })
   const [drawerBaseline, setDrawerBaseline] = useState<DrawerDraft>({
-    email: '',
-    phone: '',
+    guestContacts: {},
     address1: '',
     address2: '',
     city: '',
@@ -195,10 +193,13 @@ export default function GuestsView({
   }, [isDrawerOpen, selectedCanonicalHousehold, selectedHousehold, selectedHouseholdId])
 
   const createDrawerDraft = useCallback((household: HouseholdWithGuests): DrawerDraft => {
-    const primary = household.guests.find((guest) => guest.isPrimaryContact)
     return {
-      email: primary?.email ?? '',
-      phone: normalizePhoneToE164(primary?.phone) ?? '',
+      guestContacts: Object.fromEntries(
+        household.guests.map((guest) => [
+          guest.id,
+          { email: guest.email ?? '', phone: normalizePhoneToE164(guest.phone) ?? '' },
+        ])
+      ),
       address1: household.address1 ?? '',
       address2: household.address2 ?? '',
       city: household.city ?? '',
@@ -221,9 +222,13 @@ export default function GuestsView({
   )
 
   const isDrawerDirty = useMemo(() => {
-    const keys: Array<keyof DrawerDraft> = [
-      'email',
-      'phone',
+    const contactsChanged = Object.keys(drawerDraft.guestContacts).some((id) => {
+      const draft = drawerDraft.guestContacts[Number(id)]
+      const base = drawerBaseline.guestContacts[Number(id)]
+      return draft?.email !== base?.email || draft?.phone !== base?.phone
+    })
+    if (contactsChanged) return true
+    const keys: Array<keyof Omit<DrawerDraft, 'guestContacts'>> = [
       'address1',
       'address2',
       'city',
@@ -244,8 +249,7 @@ export default function GuestsView({
 
     const activeHouseholdId = selectedCanonicalHousehold.id
     const draftSnapshot: DrawerDraft = {
-      email: drawerDraft.email,
-      phone: drawerDraft.phone,
+      guestContacts: drawerDraft.guestContacts,
       address1: drawerDraft.address1,
       address2: drawerDraft.address2,
       city: drawerDraft.city,
@@ -261,14 +265,16 @@ export default function GuestsView({
       guest.invitations.forEach((invitation) => {
         invites[invitation.eventId] = invitation.rsvp ?? 'Not Invited'
       })
+      // Guests hidden by the active event filter have no draft entry and stay as they are.
+      const contact = draftSnapshot.guestContacts[guest.id]
 
       return {
         guestId: guest.id,
         firstName: guest.firstName,
         lastName: guest.lastName,
-        email: guest.isPrimaryContact ? draftSnapshot.email || null : guest.email,
-        phone: guest.isPrimaryContact
-          ? (normalizePhoneToE164(draftSnapshot.phone) ?? null)
+        email: contact ? contact.email.trim() || null : guest.email,
+        phone: contact
+          ? (normalizePhoneToE164(contact.phone) ?? null)
           : (normalizePhoneToE164(guest.phone) ?? null),
         isPrimaryContact: guest.isPrimaryContact,
         ageGroup: guest.ageGroup ?? 'ADULT',
@@ -313,12 +319,13 @@ export default function GuestsView({
                 notes: draftSnapshot.notes || null,
                 likelihoodOfAttending: draftSnapshot.likelihoodOfAttending,
                 guests: household.guests.map((guest) => {
-                  if (!guest.isPrimaryContact) return guest
+                  const contact = draftSnapshot.guestContacts[guest.id]
+                  if (!contact) return guest
 
                   return {
                     ...guest,
-                    email: draftSnapshot.email || null,
-                    phone: normalizePhoneToE164(draftSnapshot.phone) ?? null,
+                    email: contact.email.trim() || null,
+                    phone: normalizePhoneToE164(contact.phone) ?? null,
                   }
                 }),
               }
@@ -331,8 +338,10 @@ export default function GuestsView({
           toast.success('Guest details saved')
           void utils.dashboard.getForActiveWorkspace.invalidate()
         },
-        onError: () => {
-          toast.error('Failed to save guest details')
+        onError: (error) => {
+          toast.error(
+            error?.data?.code === 'CONFLICT' ? error.message : 'Failed to save guest details'
+          )
         },
       }
     )
