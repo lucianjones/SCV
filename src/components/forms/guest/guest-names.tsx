@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from '~/components/ui/select'
 import { Switch } from '~/components/ui/switch'
+import { GUEST_SIDE_OPTIONS } from '~/lib/constants/guest'
 
 const GUEST_AGE_GROUP = {
   INFANT: 'INFANT',
@@ -265,6 +266,32 @@ export const GuestNameForm = ({
           {guestErrors?.ageGroup && (
             <p className='text-destructive text-sm'>{guestErrors.ageGroup.message}</p>
           )}
+        </div>
+
+        <div className='space-y-2'>
+          <Label htmlFor={`guest${guestIndex}-side`}>Side</Label>
+          <Controller
+            name={`guestParty.${guestIndex}.side`}
+            control={control}
+            render={({ field }) => (
+              <Select
+                value={field.value ?? 'NONE'}
+                onValueChange={(value) => field.onChange(value === 'NONE' ? null : value)}
+              >
+                <SelectTrigger id={`guest${guestIndex}-side`}>
+                  <SelectValue placeholder='Bride or groom' />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value='NONE'>Not set</SelectItem>
+                  {GUEST_SIDE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
         </div>
 
         <div className='flex items-center justify-between rounded-lg border bg-muted/50 p-4'>

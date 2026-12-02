@@ -20,3 +20,13 @@ export const AGE_GROUP_OPTIONS = [
   { value: 'TEEN', label: 'Teen (13-17 years)' },
   { value: 'ADULT', label: 'Adult (18+ years)' },
 ] as const
+
+export const GUEST_SIDE_OPTIONS = [
+  { value: 'BRIDE', label: "Bride's" },
+  { value: 'GROOM', label: "Groom's" },
+] as const
+
+export type GuestSide = (typeof GUEST_SIDE_OPTIONS)[number]['value']
+
+export const guestSideLabel = (side: GuestSide | null | undefined): string =>
+  GUEST_SIDE_OPTIONS.find((option) => option.value === side)?.label ?? ''

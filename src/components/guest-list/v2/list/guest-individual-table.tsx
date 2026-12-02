@@ -3,6 +3,7 @@
 import { Check } from 'lucide-react'
 import { memo, useCallback, useMemo } from 'react'
 import { Badge } from '~/components/ui/badge'
+import { guestSideLabel } from '~/lib/constants/guest'
 import type { HouseholdWithGuests } from '~/server/application/dashboard/dashboard.types'
 
 type TagMap = Map<string, { id: string; name: string; color?: string | null }>
@@ -39,6 +40,7 @@ export const GuestIndividualTable = memo(function GuestIndividualTable({
             {selectionMode ? <th className={thClass}>Select</th> : null}
             <th className={thClass}>Person</th>
             <th className={thClass}>Household</th>
+            <th className={thClass}>Side</th>
             <th className={thClass}>Email</th>
             <th className={thClass}>Tags</th>
             <th className={thClass}>RSVP</th>
@@ -131,6 +133,13 @@ const GuestTableRow = memo(function GuestTableRow({
       <td className='px-4 py-3 font-medium text-foreground'>{guestName}</td>
       <td className='px-4 py-3'>
         <span className='font-mono text-foreground/60 text-xs'>#{householdNumber}</span>
+      </td>
+      <td className='px-4 py-3'>
+        {guest.side ? (
+          <Badge variant='outline'>{guestSideLabel(guest.side)}</Badge>
+        ) : (
+          <span className='text-foreground/35'>—</span>
+        )}
       </td>
       <td className='px-4 py-3 text-foreground/70'>
         {guest.email ?? <span className='text-foreground/35'>—</span>}

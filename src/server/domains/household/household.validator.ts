@@ -102,6 +102,13 @@ export const householdIdsSchema = z.object({
 })
 
 /**
+ * Schema for setting the bride/groom side on a selection of households (null clears it)
+ */
+export const bulkSetSideSchema = householdIdsSchema.extend({
+  side: z.enum(['BRIDE', 'GROOM']).nullable(),
+})
+
+/**
  * Schema for searching households
  */
 export const searchHouseholdSchema = z.object({

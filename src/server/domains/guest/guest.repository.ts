@@ -5,7 +5,7 @@
  * This layer handles all direct database access for guests.
  */
 
-import type { GuestAgeGroup, Prisma, PrismaClient } from '@prisma/client'
+import type { GuestAgeGroup, GuestSide, Prisma, PrismaClient } from '@prisma/client'
 
 import type { Guest, GuestWithInvitations } from '~/server/domains/guest/guest.types'
 
@@ -81,6 +81,7 @@ export class GuestRepository {
     isPrimaryContact?: boolean
     ageGroup?: GuestAgeGroup | null
     isTagAlong?: boolean
+    side?: GuestSide | null
     invitations?: Array<{
       eventId: string
       rsvp: string
@@ -99,6 +100,7 @@ export class GuestRepository {
         isPrimaryContact: data.isPrimaryContact ?? false,
         ageGroup: data.ageGroup ?? null,
         isTagAlong: data.isTagAlong ?? false,
+        side: data.side ?? null,
         invitations: data.invitations
           ? {
               createMany: {
@@ -130,6 +132,7 @@ export class GuestRepository {
       ageGroup?: GuestAgeGroup | null
       isPrimaryContact?: boolean
       isTagAlong?: boolean
+      side?: GuestSide | null
     }
   ): Promise<Guest> {
     return this.db.guest.update({
@@ -142,8 +145,25 @@ export class GuestRepository {
         ageGroup: data.ageGroup,
         isPrimaryContact: data.isPrimaryContact,
         isTagAlong: data.isTagAlong,
+        side: data.side,
       },
     })
+  }
+
+  /**
+   * Set (or clear) the side on every guest in the given households, scoped to the wedding.
+   * Returns how many guests were updated.
+   */
+  async setSideForHouseholds(
+    householdIds: string[],
+    weddingId: string,
+    side: GuestSide | null
+  ): Promise<number> {
+    const result = await this.db.guest.updateMany({
+      where: { weddingId, householdId: { in: householdIds } },
+      data: { side },
+    })
+    return result.count
   }
 
   /**
@@ -162,6 +182,7 @@ export class GuestRepository {
       isPrimaryContact?: boolean
       ageGroup?: GuestAgeGroup | null
       isTagAlong?: boolean
+      side?: GuestSide | null
     },
     invitations?: Array<{
       eventId: string
@@ -180,6 +201,8 @@ export class GuestRepository {
         isPrimaryContact: data.isPrimaryContact,
         ageGroup: data.ageGroup,
         isTagAlong: data.isTagAlong,
+        // undefined leaves the saved side as it is; null clears it
+        side: data.side,
       },
       create: {
         firstName: data.firstName,
@@ -191,6 +214,7 @@ export class GuestRepository {
         isPrimaryContact: data.isPrimaryContact ?? false,
         ageGroup: data.ageGroup ?? null,
         isTagAlong: data.isTagAlong ?? false,
+        side: data.side ?? null,
         invitations: invitations
           ? {
               createMany: {

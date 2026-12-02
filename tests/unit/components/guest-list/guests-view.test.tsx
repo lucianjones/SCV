@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { toast } from 'sonner'
 import GuestsView from '~/components/guest-list/guests-view'
 import type { HouseholdWithGuests } from '~/server/application/dashboard/dashboard.types'
@@ -8,6 +8,7 @@ const mockRefresh = jest.fn()
 const mockHouseholdUpdateMutate = jest.fn()
 const mockBulkDeleteMutate = jest.fn()
 const mockBulkEmailMutate = jest.fn()
+const mockBulkSetSideMutate = jest.fn()
 const mockDashboardInvalidate = jest.fn()
 let shouldMutationFail = false
 let mutationError: unknown
@@ -150,6 +151,18 @@ jest.mock('~/trpc/react', () => ({
           isPending: false,
           reset: jest.fn(),
           error: null,
+        }),
+      },
+      bulkSetSide: {
+        useMutation: () => ({
+          mutate: (
+            payload: unknown,
+            options?: { onSuccess?: (data: { updatedGuests: number }) => void }
+          ) => {
+            mockBulkSetSideMutate(payload)
+            options?.onSuccess?.({ updatedGuests: 3 })
+          },
+          isPending: false,
         }),
       },
       delete: {
@@ -478,6 +491,7 @@ describe('GuestsView', () => {
     mockHouseholdUpdateMutate.mockReset()
     mockBulkDeleteMutate.mockReset()
     mockBulkEmailMutate.mockReset()
+    mockBulkSetSideMutate.mockReset()
     mockDashboardInvalidate.mockReset()
     shouldMutationFail = false
     mutationError = undefined
@@ -1119,6 +1133,7 @@ describe('GuestsView', () => {
         })
       )
       expect(mockDashboardInvalidate).toHaveBeenCalled()
+      expect(mockRefresh).toHaveBeenCalled() // the page's server data is re-read
       await waitFor(() => {
         expect(screen.queryByRole('button', { name: /select alex rivera household/i })).toBeNull()
         expect(screen.queryByRole('button', { name: /select brooke/i })).toBeNull()
@@ -1183,6 +1198,123 @@ describe('GuestsView', () => {
       // Normal behaviour is back: clicking opens the drawer.
       fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
       expect(screen.getByRole('button', { name: 'Edit Contact & Address' })).toBeInTheDocument()
+    })
+  })
+
+  describe('bride and groom side', () => {
+    const withSides = (
+      sides: Record<string, Array<'BRIDE' | 'GROOM' | null>>
+    ): HouseholdWithGuests[] =>
+      householdsWithSecondFamily.map((household) => ({
+        ...household,
+        guests: household.guests.map((guest, index) => ({
+          ...guest,
+          side: sides[household.id]?.[index] ?? null,
+        })),
+      }))
+
+    const renderWithSides = (sides: Record<string, Array<'BRIDE' | 'GROOM' | null>>) =>
+      render(
+        <GuestsView
+          events={events}
+          households={withSides(sides)}
+          selectedEventId='all'
+          setPrefillHousehold={jest.fn()}
+          setPrefillEvent={jest.fn()}
+          onImportClick={jest.fn()}
+        />
+      )
+
+    it("shows each household's side on its card, and Mixed when it spans both", () => {
+      renderWithSides({ 'household-1': ['BRIDE', 'GROOM'], 'household-2': ['GROOM'] })
+
+      expect(screen.getByText('Mixed sides')).toBeInTheDocument()
+      // "Groom's" is on the filter toggle and on household 2's card.
+      expect(screen.getAllByText("Groom's")).toHaveLength(2)
+    })
+
+    it('adds a Side column to the person table', () => {
+      renderWithSides({ 'household-1': ['BRIDE', null], 'household-2': ['GROOM'] })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Table view' }))
+
+      expect(screen.getByRole('columnheader', { name: 'Side' })).toBeInTheDocument()
+      // Each label appears once on the filter toggle and once in the table.
+      expect(screen.getAllByText("Bride's")).toHaveLength(2)
+      expect(screen.getAllByText("Groom's")).toHaveLength(2)
+    })
+
+    it('filters the list to one side', () => {
+      renderWithSides({ 'household-1': ['BRIDE', 'BRIDE'], 'household-2': ['GROOM'] })
+
+      fireEvent.click(
+        within(screen.getByRole('group', { name: 'Filter by side' })).getByRole('button', {
+          name: "Groom's",
+        })
+      )
+
+      expect(screen.queryByRole('button', { name: /select alex rivera household/i })).toBeNull()
+      expect(screen.getByRole('button', { name: /select brooke/i })).toBeInTheDocument()
+
+      fireEvent.click(
+        within(screen.getByRole('group', { name: 'Filter by side' })).getByRole('button', {
+          name: 'All sides',
+        })
+      )
+      expect(
+        screen.getByRole('button', { name: /select alex rivera household/i })
+      ).toBeInTheDocument()
+    })
+
+    it('does not resend a side the user did not change when saving members', async () => {
+      // The guest list may be showing a stale copy; an untouched member must not overwrite the
+      // saved side, so it is left out of the update.
+      const stale = households.map((household) => ({
+        ...household,
+        guests: household.guests.map((guest) => ({ ...guest, side: null })),
+      }))
+      render(
+        <GuestsView
+          events={events}
+          households={stale}
+          selectedEventId='event-1'
+          setPrefillHousehold={jest.fn()}
+          setPrefillEvent={jest.fn()}
+          onImportClick={jest.fn()}
+        />
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Manage members' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save members' }))
+
+      await waitFor(() => expect(mockHouseholdUpdateMutate).toHaveBeenCalled())
+      const payload = mockHouseholdUpdateMutate.mock.calls[0]?.[0] as {
+        guestParty: Array<{ side?: string | null }>
+      }
+      expect(payload.guestParty.length).toBeGreaterThan(0)
+      for (const guest of payload.guestParty) {
+        expect(guest.side).toBeUndefined()
+      }
+    })
+
+    it('sets the side for the selected households from the bulk bar', async () => {
+      renderWithSides({})
+
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+      fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
+      fireEvent.click(screen.getByRole('button', { name: /select brooke/i }))
+
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Set side' }), { key: 'Enter' })
+      fireEvent.click(await screen.findByRole('menuitem', { name: "Bride's guests" }))
+
+      expect(mockBulkSetSideMutate).toHaveBeenCalledWith({
+        householdIds: ['household-1', 'household-2'],
+        side: 'BRIDE',
+      })
+      expect(mockRefresh).toHaveBeenCalled() // the page's server data is re-read
+      // The cards reflect the change straight away.
+      await waitFor(() => expect(screen.getAllByText("Bride's").length).toBeGreaterThan(0))
     })
   })
 

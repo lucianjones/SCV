@@ -133,6 +133,7 @@ export class HouseholdManagementService {
             isPrimaryContact: isTagAlong ? false : (guest.isPrimaryContact ?? index === 0),
             ageGroup: guest.ageGroup ?? null,
             isTagAlong,
+            side: guest.side ?? null,
             invitations,
             tagIds: guest.tagIds ?? [],
           })
@@ -249,6 +250,8 @@ export class HouseholdManagementService {
                 isPrimaryContact: isTagAlong ? false : (guest.isPrimaryContact ?? false),
                 ageGroup: guest.ageGroup ?? null,
                 isTagAlong,
+                // undefined = leave as saved (callers that don't edit the side omit it)
+                side: guest.side,
               },
               invitations
             )
@@ -344,6 +347,26 @@ export class HouseholdManagementService {
       weddingId
     )
     return { deleted }
+  }
+
+  /**
+   * Set (or clear, with null) the bride/groom side on every guest in the selected households.
+   * Only households in this wedding are touched.
+   */
+  async bulkSetHouseholdSide(
+    ctx: AuthzContext,
+    householdIds: string[],
+    side: 'BRIDE' | 'GROOM' | null,
+    weddingId: string
+  ): Promise<{ updatedGuests: number }> {
+    requirePermission(ctx, { guest: ['update'] })
+
+    const updatedGuests = await this.guestRepo.setSideForHouseholds(
+      [...new Set(householdIds)],
+      weddingId,
+      side
+    )
+    return { updatedGuests }
   }
 
   async bulkCreateHouseholds(

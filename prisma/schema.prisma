@@ -372,6 +372,7 @@ model Guest {
   // Guest classification
   ageGroup            GuestAgeGroup?       @default(ADULT)
   isTagAlong          Boolean              @default(false) // Tags along with household but not formally invited
+  side                GuestSide? // Bride's or groom's guest; null = not set
   guestTagAssignments GuestTagAssignment[] @relation(name: "Guest_GuestTagAssignments")
 
   // Relations
@@ -594,6 +595,12 @@ enum SeatingTableShape {
 }
 
 // Enum: Guest age groups for planning purposes (meals, activities, etc.)
+// Whose side of the wedding a guest is on (for splitting the guest list between the couple)
+enum GuestSide {
+  BRIDE
+  GROOM
+}
+
 enum GuestAgeGroup {
   INFANT // 0-2 years
   CHILD // 3-12 years

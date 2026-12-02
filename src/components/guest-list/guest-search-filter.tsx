@@ -6,6 +6,7 @@ import type { Event } from '~/app/utils/shared-types'
 import { useOuterClick } from '~/components/hooks'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
+import { GUEST_SIDE_OPTIONS, type GuestSide, guestSideLabel } from '~/lib/constants/guest'
 import type { HouseholdWithGuests } from '~/server/application/dashboard/dashboard.types'
 import { api } from '~/trpc/react'
 
@@ -34,6 +35,7 @@ export default function GuestSearchFilter({
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null)
   const [showCountryDropdown, setShowCountryDropdown] = useState(false)
   const [selectedCountryFilter, setSelectedCountryFilter] = useState<string | null>(null)
+  const [selectedSideFilter, setSelectedSideFilter] = useState<GuestSide | null>(null)
 
   const invitationFilterRef = useOuterClick(() => setShowInvitationDropdown(false))
   const tagFilterRef = useOuterClick(() => setShowTagDropdown(false))
@@ -59,6 +61,8 @@ export default function GuestSearchFilter({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedCountryFilter(null)
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelectedSideFilter(null)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setFilteredHouseholds(households)
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSearchInput('')
@@ -71,12 +75,15 @@ export default function GuestSearchFilter({
     searchText: string,
     rsvpFilter: TSelectedRsvpFilter | null,
     tagFilter: string | null,
-    countryFilter: string | null
+    countryFilter: string | null,
+    sideFilter: GuestSide | null
   ) => {
     const normalizedSearch = searchText.toLowerCase()
     setFilteredHouseholds(() =>
       households.filter((household) => {
         if (countryFilter && household.country !== countryFilter) return false
+
+        if (sideFilter && !household.guests.some((g) => g.side === sideFilter)) return false
 
         if (
           tagFilter &&
@@ -104,29 +111,68 @@ export default function GuestSearchFilter({
 
   const filterHouseholdsBySearch = (searchText: string) => {
     setSearchInput(searchText)
-    filterHouseholds(searchText, selectedRsvpFilter, selectedTagFilter, selectedCountryFilter)
+    filterHouseholds(
+      searchText,
+      selectedRsvpFilter,
+      selectedTagFilter,
+      selectedCountryFilter,
+      selectedSideFilter
+    )
   }
 
   const filterHouseholdsByInvitation = ({ eventId, rsvpValue }: TSelectedRsvpFilter) => {
     setShowInvitationDropdown(false)
     setSelectedRsvpFilter({ eventId, rsvpValue })
-    filterHouseholds(searchInput, { eventId, rsvpValue }, selectedTagFilter, selectedCountryFilter)
+    filterHouseholds(
+      searchInput,
+      { eventId, rsvpValue },
+      selectedTagFilter,
+      selectedCountryFilter,
+      selectedSideFilter
+    )
   }
 
   const filterHouseholdsByTag = (tagId: string) => {
     setShowTagDropdown(false)
     setSelectedTagFilter(tagId)
-    filterHouseholds(searchInput, selectedRsvpFilter, tagId, selectedCountryFilter)
+    filterHouseholds(
+      searchInput,
+      selectedRsvpFilter,
+      tagId,
+      selectedCountryFilter,
+      selectedSideFilter
+    )
   }
 
   const filterHouseholdsByCountry = (country: string) => {
     setShowCountryDropdown(false)
     setSelectedCountryFilter(country)
-    filterHouseholds(searchInput, selectedRsvpFilter, selectedTagFilter, country)
+    filterHouseholds(
+      searchInput,
+      selectedRsvpFilter,
+      selectedTagFilter,
+      country,
+      selectedSideFilter
+    )
+  }
+
+  const filterHouseholdsBySide = (side: GuestSide | null) => {
+    setSelectedSideFilter(side)
+    filterHouseholds(
+      searchInput,
+      selectedRsvpFilter,
+      selectedTagFilter,
+      selectedCountryFilter,
+      side
+    )
   }
 
   const hasActiveFilters =
-    !!selectedRsvpFilter || !!selectedTagFilter || !!selectedCountryFilter || !!searchInput
+    !!selectedRsvpFilter ||
+    !!selectedTagFilter ||
+    !!selectedCountryFilter ||
+    !!selectedSideFilter ||
+    !!searchInput
 
   const clearAllFilters = () => {
     setFilteredHouseholds(households)
@@ -134,6 +180,7 @@ export default function GuestSearchFilter({
     setSelectedRsvpFilter(null)
     setSelectedTagFilter(null)
     setSelectedCountryFilter(null)
+    setSelectedSideFilter(null)
   }
 
   const selectedTagName = allTags.find((t) => t.id === selectedTagFilter)?.name
@@ -298,6 +345,27 @@ export default function GuestSearchFilter({
             Clear
           </Button>
         )}
+        <div
+          role='group'
+          aria-label='Filter by side'
+          className='flex overflow-hidden rounded-md border border-border'
+        >
+          {[{ value: null, label: 'All sides' }, ...GUEST_SIDE_OPTIONS].map((option) => (
+            <button
+              key={option.value ?? 'all'}
+              type='button'
+              aria-pressed={selectedSideFilter === option.value}
+              onClick={() => filterHouseholdsBySide(option.value)}
+              className={`px-3 py-2 text-sm transition-colors ${
+                selectedSideFilter === option.value
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-background hover:bg-muted/50'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {hasActiveFilters ? (
@@ -317,7 +385,13 @@ export default function GuestSearchFilter({
               className='rounded-full border border-border bg-muted px-2.5 py-1 text-xs'
               onClick={() => {
                 setSelectedRsvpFilter(null)
-                filterHouseholds(searchInput, null, selectedTagFilter, selectedCountryFilter)
+                filterHouseholds(
+                  searchInput,
+                  null,
+                  selectedTagFilter,
+                  selectedCountryFilter,
+                  selectedSideFilter
+                )
               }}
             >
               RSVP: {selectedRsvpFilter.rsvpValue}
@@ -330,10 +404,25 @@ export default function GuestSearchFilter({
               className='rounded-full border border-border bg-muted px-2.5 py-1 text-xs'
               onClick={() => {
                 setSelectedTagFilter(null)
-                filterHouseholds(searchInput, selectedRsvpFilter, null, selectedCountryFilter)
+                filterHouseholds(
+                  searchInput,
+                  selectedRsvpFilter,
+                  null,
+                  selectedCountryFilter,
+                  selectedSideFilter
+                )
               }}
             >
               Tag: {selectedTagName ?? selectedTagFilter} ×
+            </button>
+          ) : null}
+          {selectedSideFilter ? (
+            <button
+              type='button'
+              className='rounded-full border border-border bg-muted px-2.5 py-1 text-xs'
+              onClick={() => filterHouseholdsBySide(null)}
+            >
+              Side: {guestSideLabel(selectedSideFilter)} ×
             </button>
           ) : null}
           {selectedCountryFilter ? (
@@ -342,7 +431,13 @@ export default function GuestSearchFilter({
               className='rounded-full border border-border bg-muted px-2.5 py-1 text-xs'
               onClick={() => {
                 setSelectedCountryFilter(null)
-                filterHouseholds(searchInput, selectedRsvpFilter, selectedTagFilter, null)
+                filterHouseholds(
+                  searchInput,
+                  selectedRsvpFilter,
+                  selectedTagFilter,
+                  null,
+                  selectedSideFilter
+                )
               }}
             >
               Country: {selectedCountryFilter} ×

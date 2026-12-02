@@ -43,6 +43,7 @@ import {
 import { AsyncState } from '~/components/ui/async-state'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
+import type { GuestSide } from '~/lib/constants/guest'
 import { normalizePhoneToE164 } from '~/lib/phone/phone-validator'
 import type { HouseholdWithGuests } from '~/server/application/dashboard/dashboard.types'
 import { api } from '~/trpc/react'
@@ -199,6 +200,17 @@ export default function GuestsView({
         : new Set(sortedHouseholds.map((household) => household.id))
     )
   }, [sortedHouseholds])
+
+  const handleBulkSideChanged = useCallback((householdIds: string[], side: GuestSide | null) => {
+    const changed = new Set(householdIds)
+    setFilteredHouseholds((previous) =>
+      previous.map((household) =>
+        changed.has(household.id)
+          ? { ...household, guests: household.guests.map((guest) => ({ ...guest, side })) }
+          : household
+      )
+    )
+  }, [])
 
   const handleBulkDeleted = useCallback((deletedIds: string[]) => {
     const deleted = new Set(deletedIds)
@@ -422,6 +434,12 @@ export default function GuestsView({
           isPrimaryContact: member.isPrimaryContact,
           ageGroup: member.ageGroup,
           isTagAlong: member.isTagAlong,
+          // Only send a side the user changed. An untouched member omits it so a stale copy of
+          // the list can never overwrite the saved value.
+          side:
+            canonicalGuest && member.side === (canonicalGuest.side ?? null)
+              ? undefined
+              : member.side,
           tagIds: member.tagIds,
           invites,
         }
@@ -514,6 +532,7 @@ export default function GuestsView({
                         email: member.email,
                         phone: member.phone,
                         ageGroup: member.ageGroup,
+                        side: member.side,
                         isPrimaryContact: member.isPrimaryContact,
                         isTagAlong: member.isTagAlong,
                         guestTags: member.tagIds.map((tagId) => ({ tagId })),
@@ -787,6 +806,7 @@ export default function GuestsView({
           households={visibleCheckedHouseholds}
           onClearSelection={() => setCheckedHouseholdIds(new Set())}
           onDeleted={handleBulkDeleted}
+          onSideChanged={handleBulkSideChanged}
         />
       ) : null}
 

@@ -30,6 +30,7 @@ import {
   mockFindByIdWithInvitations as mockGuestFindByIdWithInvitations,
   mockUpdateTags as mockGuestUpdateTags,
   mockUpsert as mockGuestUpsert,
+  mockSetSideForHouseholds,
   resetMocks as resetGuestMocks,
 } from '~/server/domains/guest/guest.repository'
 import {
@@ -362,6 +363,67 @@ describe('HouseholdManagementService', () => {
       ['household-1', 'household-2'],
       'wedding-123'
     )
+  })
+
+  it('sets the side on every guest in the selected households, scoped to the wedding', async () => {
+    mockSetSideForHouseholds.mockResolvedValue(5)
+
+    const result = await service.bulkSetHouseholdSide(
+      actorContext,
+      ['household-1', 'household-2', 'household-1'],
+      'GROOM',
+      'wedding-123'
+    )
+
+    expect(result).toEqual({ updatedGuests: 5 })
+    expect(mockRequirePermission).toHaveBeenCalledWith(actorContext, { guest: ['update'] })
+    expect(mockSetSideForHouseholds).toHaveBeenCalledWith(
+      ['household-1', 'household-2'],
+      'wedding-123',
+      'GROOM'
+    )
+  })
+
+  it('clears the side when null is passed', async () => {
+    mockSetSideForHouseholds.mockResolvedValue(2)
+
+    await service.bulkSetHouseholdSide(actorContext, ['household-1'], null, 'wedding-123')
+
+    expect(mockSetSideForHouseholds).toHaveBeenCalledWith(['household-1'], 'wedding-123', null)
+  })
+
+  it('passes each guest side through when creating a household', async () => {
+    await service.createHouseholdWithGuests(actorContext, 'wedding-123', {
+      guestParty: [
+        { firstName: 'A', lastName: 'A', invites: {}, side: 'BRIDE', isPrimaryContact: true },
+        { firstName: 'B', lastName: 'B', invites: {} },
+      ],
+    })
+
+    expect(mockGuestCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ firstName: 'A', side: 'BRIDE' })
+    )
+    expect(mockGuestCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ firstName: 'B', side: null })
+    )
+  })
+
+  it('leaves a guest side untouched on update unless one is supplied', async () => {
+    await service.updateHouseholdWithGuests(actorContext, 'wedding-123', {
+      householdId: 'household-123',
+      guestParty: [
+        { guestId: 1, firstName: 'A', lastName: 'A', invites: {}, tagIds: [] },
+        { guestId: 2, firstName: 'B', lastName: 'B', invites: {}, tagIds: [], side: 'GROOM' },
+        { guestId: 3, firstName: 'C', lastName: 'C', invites: {}, tagIds: [], side: null },
+      ],
+      gifts: [],
+    })
+
+    const sideFor = (guestId: number) =>
+      mockGuestUpsert.mock.calls.find((call) => call[0] === guestId)?.[1]?.side
+    expect(sideFor(1)).toBeUndefined() // not sent: keep what is saved
+    expect(sideFor(2)).toBe('GROOM')
+    expect(sideFor(3)).toBeNull() // explicitly cleared
   })
 
   it('bulk delete is refused without delete permission', async () => {

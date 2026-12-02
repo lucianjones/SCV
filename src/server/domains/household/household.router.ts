@@ -16,6 +16,7 @@ import { requireActiveWeddingId } from '~/server/authz/active-wedding'
 import { eventService } from '~/server/domains/event'
 import {
   bulkCreateHouseholdsSchema,
+  bulkSetSideSchema,
   createHouseholdSchema,
   deleteHouseholdSchema,
   householdIdsSchema,
@@ -82,6 +83,19 @@ export const householdRouter = createTRPCRouter({
   bulkDelete: protectedProcedure.input(householdIdsSchema).mutation(async ({ ctx, input }) => {
     const weddingId = requireActiveWeddingId(ctx.auth.activeWeddingId)
     return householdManagementService.bulkDeleteHouseholds(ctx.authz, input.householdIds, weddingId)
+  }),
+
+  /**
+   * Set the bride/groom side on every guest in several households at once
+   */
+  bulkSetSide: protectedProcedure.input(bulkSetSideSchema).mutation(async ({ ctx, input }) => {
+    const weddingId = requireActiveWeddingId(ctx.auth.activeWeddingId)
+    return householdManagementService.bulkSetHouseholdSide(
+      ctx.authz,
+      input.householdIds,
+      input.side,
+      weddingId
+    )
   }),
 
   /**

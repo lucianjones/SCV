@@ -179,6 +179,8 @@ export default function GuestForm({ events, prefillFormData }: GuestFormProps) {
       isPrimaryContact: false,
       ageGroup: 'ADULT' as const,
       isTagAlong: false,
+      // Party members start on the same side as the first guest.
+      side: getValues('guestParty.0.side') ?? null,
       tagIds: [],
       invites,
     })

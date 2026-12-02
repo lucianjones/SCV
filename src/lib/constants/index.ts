@@ -11,6 +11,9 @@ export {
 } from '~/lib/constants/attendance'
 export {
   AGE_GROUP_OPTIONS,
+  GUEST_SIDE_OPTIONS,
+  type GuestSide,
+  guestSideLabel,
   MAX_TAGS_PER_GUEST,
   pickRandomTagColor,
   TAG_COLORS,

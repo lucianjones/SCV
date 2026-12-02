@@ -104,6 +104,7 @@ const makeMember = (overrides: Partial<HouseholdMemberDraft> = {}): HouseholdMem
   phone: null,
   tagIds: [],
   ageGroup: 'ADULT',
+  side: null,
   isPrimaryContact: true,
   isTagAlong: false,
   ...overrides,
@@ -185,6 +186,38 @@ describe('HouseholdMembersModal', () => {
     fireEvent.click(teenOption)
 
     expect(screen.getByText('Teen (13-17 years)')).toBeInTheDocument()
+  })
+
+  it("lets each member's side be set and saves it", async () => {
+    const onSave = jest.fn().mockResolvedValue(true)
+    renderModal({ onSave })
+
+    // Each member has a side select; pick Groom's for the first member only.
+    expect(screen.getByLabelText('Side for John Doe')).toBeInTheDocument()
+    expect(screen.getByLabelText('Side for Jane Doe')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('option', { name: "Groom's" })[0] as HTMLElement)
+    fireEvent.click(screen.getByRole('button', { name: 'Save members' }))
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    const saved = onSave.mock.calls[0]?.[0] as HouseholdMemberDraft[]
+    expect(saved.map((member) => member.side)).toEqual(['GROOM', null])
+  })
+
+  it("starts a new member on the first member's side", async () => {
+    const onSave = jest.fn().mockResolvedValue(true)
+    renderModal({
+      onSave,
+      members: [makeMember({ firstName: 'John', lastName: 'Doe', side: 'BRIDE' })],
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add guest' }))
+    fireEvent.change(screen.getByLabelText('First name (member 2)'), { target: { value: 'Kid' } })
+    fireEvent.change(screen.getByLabelText('Last name (member 2)'), { target: { value: 'Doe' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save members' }))
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    const saved = onSave.mock.calls[0]?.[0] as HouseholdMemberDraft[]
+    expect(saved[1]?.side).toBe('BRIDE')
   })
 
   it('add guest button adds a new empty member row', () => {

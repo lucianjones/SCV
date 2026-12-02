@@ -8,7 +8,7 @@
  * Only entity types representing database models are manually defined.
  */
 
-import type { GuestAgeGroup } from '@prisma/client'
+import type { GuestAgeGroup, GuestSide } from '@prisma/client'
 
 import type {
   CreateGuestSchemaInput,
@@ -31,6 +31,8 @@ export type Guest = {
   isPrimaryContact: boolean
   ageGroup: GuestAgeGroup | null
   isTagAlong: boolean
+  /** Bride's or groom's guest; null/absent when not set. */
+  side?: GuestSide | null
   guestTags?: Array<{ tagId: string }>
   createdAt: Date
   updatedAt: Date

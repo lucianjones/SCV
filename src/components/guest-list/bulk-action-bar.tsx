@@ -1,6 +1,7 @@
 'use client'
 
-import { Mail, Trash2, X } from 'lucide-react'
+import { Mail, Trash2, Users, X } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -14,6 +15,13 @@ import {
   AlertDialogTitle,
 } from '~/components/ui/alert-dialog'
 import { Button } from '~/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '~/components/ui/dropdown-menu'
+import { GUEST_SIDE_OPTIONS, type GuestSide, guestSideLabel } from '~/lib/constants/guest'
 import { chooseHouseholdEmail } from '~/lib/households/household-email'
 import type { HouseholdWithGuests } from '~/server/application/dashboard/dashboard.types'
 import { api } from '~/trpc/react'
@@ -27,6 +35,8 @@ type BulkActionBarProps = {
   onClearSelection: () => void
   /** Called after households were deleted, with their ids, so the list can drop them. */
   onDeleted: (householdIds: string[]) => void
+  /** Called after a side was set (or cleared with null) so the list can show it straight away. */
+  onSideChanged: (householdIds: string[], side: GuestSide | null) => void
 }
 
 /**
@@ -38,11 +48,15 @@ export function BulkActionBar({
   households,
   onClearSelection,
   onDeleted,
+  onSideChanged,
 }: Readonly<BulkActionBarProps>) {
   const [dialog, setDialog] = useState<'email' | 'delete' | null>(null)
   const utils = api.useUtils()
+  // The guest list gets its data from the server page, so refresh it after a bulk change.
+  const router = useRouter()
 
   const bulkDelete = api.household.bulkDelete.useMutation()
+  const bulkSetSide = api.household.bulkSetSide.useMutation()
   const emailSelected = api.householdInvite.sendSaveTheDateEmailsToHouseholds.useMutation()
 
   const householdIds = useMemo(() => households.map((household) => household.id), [households])
@@ -58,7 +72,7 @@ export function BulkActionBar({
 
   if (households.length === 0) return null
 
-  const busy = bulkDelete.isPending || emailSelected.isPending
+  const busy = bulkDelete.isPending || emailSelected.isPending || bulkSetSide.isPending
 
   const closeDialog = (open: boolean) => {
     if (!open && busy) return
@@ -78,6 +92,7 @@ export function BulkActionBar({
           setDialog(null)
           onDeleted(householdIds)
           void utils.dashboard.getForActiveWorkspace.invalidate()
+          router.refresh()
         },
         onError: (error) => {
           toast.error(error.message || 'Failed to delete the selected households')
@@ -87,6 +102,27 @@ export function BulkActionBar({
   }
 
   const emailResult = emailSelected.data
+
+  const setSide = (side: GuestSide | null) => {
+    bulkSetSide.mutate(
+      { householdIds, side },
+      {
+        onSuccess: ({ updatedGuests }) => {
+          toast.success(
+            side
+              ? `Marked ${plural(updatedGuests, 'guest', 'guests')} as ${guestSideLabel(side)} guests`
+              : `Cleared the side for ${plural(updatedGuests, 'guest', 'guests')}`
+          )
+          onSideChanged(householdIds, side)
+          void utils.dashboard.getForActiveWorkspace.invalidate()
+          router.refresh()
+        },
+        onError: (error) => {
+          toast.error(error.message || 'Failed to set the side')
+        },
+      }
+    )
+  }
 
   return (
     <>
@@ -102,6 +138,22 @@ export function BulkActionBar({
           <Mail className='mr-2 h-4 w-4' aria-hidden='true' />
           Email save the dates
         </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type='button' size='sm' variant='outline' disabled={bulkSetSide.isPending}>
+              <Users className='mr-2 h-4 w-4' aria-hidden='true' />
+              Set side
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align='center' side='top'>
+            {GUEST_SIDE_OPTIONS.map((option) => (
+              <DropdownMenuItem key={option.value} onSelect={() => setSide(option.value)}>
+                {option.label} guests
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuItem onSelect={() => setSide(null)}>Clear side</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           type='button'
           size='sm'

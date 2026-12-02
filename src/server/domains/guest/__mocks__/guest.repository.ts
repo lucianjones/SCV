@@ -52,6 +52,7 @@ export const mockUpdateTags = jest.fn()
 export const mockUpsert = jest.fn()
 export const mockDelete = jest.fn()
 export const mockDeleteMany = jest.fn()
+export const mockSetSideForHouseholds = jest.fn()
 export const mockClearPrimaryContactsByHousehold = jest.fn()
 export const mockExists = jest.fn()
 export const mockBelongsToWedding = jest.fn()
@@ -71,6 +72,7 @@ export const GuestRepository = jest.fn().mockImplementation(() => ({
   upsert: mockUpsert,
   delete: mockDelete,
   deleteMany: mockDeleteMany,
+  setSideForHouseholds: mockSetSideForHouseholds,
   clearPrimaryContactsByHousehold: mockClearPrimaryContactsByHousehold,
   exists: mockExists,
   belongsToWedding: mockBelongsToWedding,
@@ -92,6 +94,7 @@ export const resetMocks = (): void => {
   mockUpsert.mockReset()
   mockDelete.mockReset()
   mockDeleteMany.mockReset()
+  mockSetSideForHouseholds.mockReset()
   mockClearPrimaryContactsByHousehold.mockReset()
   mockExists.mockReset()
   mockBelongsToWedding.mockReset()

@@ -19,7 +19,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '~/components/ui/select'
-import { AGE_GROUP_OPTIONS, MAX_TAGS_PER_GUEST } from '~/lib/constants'
+import {
+  AGE_GROUP_OPTIONS,
+  GUEST_SIDE_OPTIONS,
+  type GuestSide,
+  MAX_TAGS_PER_GUEST,
+} from '~/lib/constants'
 import { api } from '~/trpc/react'
 
 export type HouseholdMemberDraft = {
@@ -30,6 +35,8 @@ export type HouseholdMemberDraft = {
   phone: string | null
   tagIds: string[]
   ageGroup: 'ADULT' | 'TEEN' | 'CHILD' | 'INFANT'
+  /** Bride's or groom's guest; null when not set. */
+  side: GuestSide | null
   isPrimaryContact: boolean
   isTagAlong: boolean
 }
@@ -143,6 +150,8 @@ export function HouseholdMembersModal(props: Readonly<HouseholdMembersModalProps
         phone: null,
         tagIds: [],
         ageGroup: 'ADULT',
+        // A new member starts on the same side as the household's first member.
+        side: previous[0]?.side ?? null,
         isPrimaryContact: false,
         isTagAlong: false,
       },
@@ -346,6 +355,30 @@ const MemberRow = memo(function MemberRow(props: Readonly<MemberRowProps>) {
             </SelectTrigger>
             <SelectContent>
               {AGE_GROUP_OPTIONS.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className='space-y-1'>
+          <span className='font-mono text-[0.55rem] text-foreground/55 uppercase tracking-wider'>
+            Side
+          </span>
+          <Select
+            value={member.side ?? 'NONE'}
+            onValueChange={(value) =>
+              onUpdate(index, { side: value === 'NONE' ? null : (value as GuestSide) })
+            }
+          >
+            <SelectTrigger className='h-9' aria-label={`Side for ${memberName}`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value='NONE'>Not set</SelectItem>
+              {GUEST_SIDE_OPTIONS.map((opt) => (
                 <SelectItem key={opt.value} value={opt.value}>
                   {opt.label}
                 </SelectItem>

@@ -157,6 +157,7 @@ export function GuestDetailPanelContent(props: Readonly<GuestDetailPanelContentP
     phone: guest.phone,
     tagIds: guest.guestTags?.map((guestTag) => guestTag.tagId) ?? [],
     ageGroup: guest.ageGroup ?? 'ADULT',
+    side: guest.side ?? null,
     isPrimaryContact: guest.isPrimaryContact,
     isTagAlong: guest.isTagAlong ?? false,
   }))

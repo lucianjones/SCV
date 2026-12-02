@@ -3,6 +3,8 @@ import { memo, useCallback } from 'react'
 
 import { Badge } from '~/components/ui/badge'
 import { Card, CardContent } from '~/components/ui/card'
+import { guestSideLabel } from '~/lib/constants/guest'
+import { householdSide } from '~/lib/households/household-side'
 import type { HouseholdWithGuests } from '~/server/application/dashboard/dashboard.types'
 
 type GuestCardProps = {
@@ -116,6 +118,7 @@ function GuestCardComponent({
   const initials = getInitials(primaryGuestName)
   const locationLabel = getLocationLabel(household)
   const householdTags = getHouseholdTags(household, allTags)
+  const side = householdSide(household.guests)
   const visibleTags = householdTags.slice(0, 1)
   const hiddenTagCount = Math.max(householdTags.length - visibleTags.length, 0)
   const handleSelect = useCallback(() => {
@@ -198,6 +201,14 @@ function GuestCardComponent({
                 {rsvpSummary.declined} declined
               </Badge>
             )}
+            {side ? (
+              <Badge
+                variant='outline'
+                className='border-foreground/20 bg-foreground/[0.04] font-normal text-foreground/80'
+              >
+                {side === 'MIXED' ? 'Mixed sides' : guestSideLabel(side)}
+              </Badge>
+            ) : null}
             {visibleTags.map((tag) => (
               <Badge
                 key={tag.id}
