@@ -6,6 +6,7 @@ import { HouseholdInviteService } from '~/server/application/household-invite/ho
 import { SaveTheDateEmailService } from '~/server/application/household-invite/save-the-date-email.service'
 import { requireActiveWeddingId } from '~/server/authz/active-wedding'
 import { db } from '~/server/db'
+import { householdIdsSchema } from '~/server/domains/household/household.validator'
 
 export const householdInviteService = new HouseholdInviteService(db)
 
@@ -76,6 +77,16 @@ export const householdInviteRouter = createTRPCRouter({
       const weddingId = requireActiveWeddingId(ctx.auth.activeWeddingId)
       return saveTheDateEmailService.sendToHousehold(ctx.authz, weddingId, {
         householdId: input.householdId,
+        baseUrl: getTrustedBaseUrl(ctx.headers),
+      })
+    }),
+
+  sendSaveTheDateEmailsToHouseholds: protectedProcedure
+    .input(householdIdsSchema)
+    .mutation(async ({ ctx, input }) => {
+      const weddingId = requireActiveWeddingId(ctx.auth.activeWeddingId)
+      return saveTheDateEmailService.sendToHouseholds(ctx.authz, weddingId, {
+        householdIds: input.householdIds,
         baseUrl: getTrustedBaseUrl(ctx.headers),
       })
     }),

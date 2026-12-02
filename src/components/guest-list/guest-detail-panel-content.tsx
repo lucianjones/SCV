@@ -25,6 +25,7 @@ import {
 import { Slider } from '~/components/ui/slider'
 import { LIKELIHOOD_LABELS } from '~/lib/constants'
 import { RSVP_STATUS_VALUES } from '~/lib/constants/rsvp'
+import { chooseHouseholdEmail } from '~/lib/households/household-email'
 import type { HouseholdWithGuests } from '~/server/application/dashboard/dashboard.types'
 import type { CommunicationLogEntry } from '~/server/domains/communication-log/communication-log.types'
 import { api } from '~/trpc/react'
@@ -187,12 +188,10 @@ export function GuestDetailPanelContent(props: Readonly<GuestDetailPanelContentP
   }
 
   // Same rule the server uses: the primary contact's email, else the first member with one.
-  const saveTheDateEmail = useMemo(() => {
-    const withEmail = selectedHousehold.guests.filter((guest) => guest.email?.trim())
-    return (
-      (withEmail.find((guest) => guest.isPrimaryContact) ?? withEmail[0])?.email?.trim() ?? null
-    )
-  }, [selectedHousehold])
+  const saveTheDateEmail = useMemo(
+    () => chooseHouseholdEmail(selectedHousehold.guests),
+    [selectedHousehold]
+  )
 
   const handleEmailSaveTheDate = async () => {
     if (typeof window === 'undefined' || !saveTheDateEmail) return

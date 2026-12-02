@@ -259,6 +259,17 @@ export class HouseholdRepository {
   }
 
   /**
+   * Delete many households in one statement, only those that belong to the wedding. Guests,
+   * invitations, gifts and answers go with them (cascading deletes). Returns how many were deleted.
+   */
+  async deleteManyInWedding(ids: string[], weddingId: string): Promise<number> {
+    const result = await this.db.household.deleteMany({
+      where: { id: { in: ids }, weddingId },
+    })
+    return result.count
+  }
+
+  /**
    * Search households by guest name.
    *
    * The search text is split on whitespace and every term must match some

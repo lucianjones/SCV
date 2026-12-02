@@ -1,5 +1,6 @@
 'use client'
 
+import { Check } from 'lucide-react'
 import { memo, useCallback, useMemo } from 'react'
 import { Badge } from '~/components/ui/badge'
 import type { HouseholdWithGuests } from '~/server/application/dashboard/dashboard.types'
@@ -12,6 +13,8 @@ type GuestIndividualTableProps = {
   onSelectHousehold: (household: HouseholdWithGuests) => void
   selectedHouseholdId?: string
   allTags?: Array<{ id: string; name: string; color?: string | null }>
+  selectionMode?: boolean
+  checkedHouseholdIds?: ReadonlySet<string>
 }
 
 const thClass =
@@ -23,6 +26,8 @@ export const GuestIndividualTable = memo(function GuestIndividualTable({
   onSelectHousehold,
   selectedHouseholdId,
   allTags = [],
+  selectionMode = false,
+  checkedHouseholdIds,
 }: Readonly<GuestIndividualTableProps>) {
   const tagMap: TagMap = useMemo(() => new Map(allTags.map((t) => [t.id, t])), [allTags])
 
@@ -31,6 +36,7 @@ export const GuestIndividualTable = memo(function GuestIndividualTable({
       <table className='w-full text-sm'>
         <thead>
           <tr className='border-border border-b bg-muted/40'>
+            {selectionMode ? <th className={thClass}>Select</th> : null}
             <th className={thClass}>Person</th>
             <th className={thClass}>Household</th>
             <th className={thClass}>Email</th>
@@ -48,9 +54,11 @@ export const GuestIndividualTable = memo(function GuestIndividualTable({
                 guest={guest}
                 household={household}
                 householdNumber={householdNumberMap.get(household.id) ?? 0}
-                isSelected={selectedHouseholdId === household.id}
+                isSelected={!selectionMode && selectedHouseholdId === household.id}
                 onSelectHousehold={onSelectHousehold}
                 tagMap={tagMap}
+                selectionMode={selectionMode}
+                isChecked={checkedHouseholdIds?.has(household.id) ?? false}
               />
             ))
           )}
@@ -67,6 +75,8 @@ type GuestTableRowProps = {
   isSelected: boolean
   onSelectHousehold: (household: HouseholdWithGuests) => void
   tagMap: TagMap
+  selectionMode: boolean
+  isChecked: boolean
 }
 
 const GuestTableRow = memo(function GuestTableRow({
@@ -76,6 +86,8 @@ const GuestTableRow = memo(function GuestTableRow({
   isSelected,
   onSelectHousehold,
   tagMap,
+  selectionMode,
+  isChecked,
 }: Readonly<GuestTableRowProps>) {
   const guestTags = (guest.guestTags ?? [])
     .map((gt) => tagMap.get(gt.tagId))
@@ -100,9 +112,22 @@ const GuestTableRow = memo(function GuestTableRow({
     <tr
       onClick={handleClick}
       className={`cursor-pointer border-border border-b transition-colors last:border-0 hover:bg-muted/30 ${
-        isSelected ? 'bg-primary/5' : ''
+        isSelected || isChecked ? 'bg-primary/5' : ''
       }`}
+      aria-selected={selectionMode ? isChecked : undefined}
     >
+      {selectionMode ? (
+        <td className='px-4 py-3'>
+          <span
+            aria-hidden='true'
+            className={`flex h-5 w-5 items-center justify-center rounded border ${
+              isChecked ? 'border-primary bg-primary text-primary-foreground' : 'border-border'
+            }`}
+          >
+            {isChecked ? <Check className='h-3.5 w-3.5' /> : null}
+          </span>
+        </td>
+      ) : null}
       <td className='px-4 py-3 font-medium text-foreground'>{guestName}</td>
       <td className='px-4 py-3'>
         <span className='font-mono text-foreground/60 text-xs'>#{householdNumber}</span>

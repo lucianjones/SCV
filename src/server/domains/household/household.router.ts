@@ -18,6 +18,7 @@ import {
   bulkCreateHouseholdsSchema,
   createHouseholdSchema,
   deleteHouseholdSchema,
+  householdIdsSchema,
   publicSearchHouseholdSchema,
   searchHouseholdSchema,
   updateHouseholdSchema,
@@ -73,6 +74,14 @@ export const householdRouter = createTRPCRouter({
   delete: protectedProcedure.input(deleteHouseholdSchema).mutation(async ({ ctx, input }) => {
     const weddingId = requireActiveWeddingId(ctx.auth.activeWeddingId)
     return householdManagementService.deleteHousehold(ctx.authz, input.householdId, weddingId)
+  }),
+
+  /**
+   * Delete several households at once
+   */
+  bulkDelete: protectedProcedure.input(householdIdsSchema).mutation(async ({ ctx, input }) => {
+    const weddingId = requireActiveWeddingId(ctx.auth.activeWeddingId)
+    return householdManagementService.bulkDeleteHouseholds(ctx.authz, input.householdIds, weddingId)
   }),
 
   /**

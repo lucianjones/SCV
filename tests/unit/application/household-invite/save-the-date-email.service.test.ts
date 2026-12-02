@@ -313,6 +313,73 @@ describe('SaveTheDateEmailService', () => {
   })
 })
 
+describe('sendToHouseholds', () => {
+  const input = { householdIds: ['h-1', 'h-2', 'h-3'], baseUrl: 'https://example.com' }
+
+  it('emails only the chosen households, without requiring a ceremony invitation', async () => {
+    const { service, db, sendBatch, inviteService } = createService(
+      [
+        household('h-1', [{ email: 'one@example.com', isPrimaryContact: true }]),
+        household('h-2', [{ email: null, isPrimaryContact: true }]),
+        household('h-3', [
+          { email: null, isPrimaryContact: true },
+          { email: 'three@example.com', isPrimaryContact: false },
+        ]),
+      ],
+      { events: [] } // no Ceremony event at all: a selection must still work
+    )
+
+    const result = await service.sendToHouseholds(authz as never, 'wedding-1', input)
+
+    expect(result).toEqual({ sent: 2, failed: 0, skippedNoEmail: 1, errors: [] })
+    expect(db.household.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ['h-1', 'h-2', 'h-3'] }, weddingId: 'wedding-1' },
+      })
+    )
+    expect(db.event.findMany).not.toHaveBeenCalled()
+    expect(inviteService.ensureInviteLinks).toHaveBeenCalledWith(
+      'wedding-1',
+      ['h-1', 'h-3'],
+      'https://example.com'
+    )
+    expect(sendBatch).toHaveBeenCalledWith(
+      'tmpl_std',
+      [
+        {
+          to: 'one@example.com',
+          variables: { SAVE_THE_DATE_URL: 'https://example.com/w/site/save-the-date/h-1' },
+        },
+        {
+          to: 'three@example.com',
+          variables: { SAVE_THE_DATE_URL: 'https://example.com/w/site/save-the-date/h-3' },
+        },
+      ],
+      expect.stringMatching(/^std-[0-9a-f]{64}$/)
+    )
+  })
+
+  it('sends nothing when none of the chosen households has an email', async () => {
+    const { service, sendBatch } = createService([
+      household('h-1', [{ email: null, isPrimaryContact: true }]),
+    ])
+
+    await expect(
+      service.sendToHouseholds(authz as never, 'wedding-1', { ...input, householdIds: ['h-1'] })
+    ).resolves.toEqual({ sent: 0, failed: 0, skippedNoEmail: 1, errors: [] })
+    expect(sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('refuses when the template is not configured', async () => {
+    const { service, sendBatch } = createService([], { templateId: undefined })
+
+    await expect(
+      service.sendToHouseholds(authz as never, 'wedding-1', input)
+    ).rejects.toHaveProperty('code', 'PRECONDITION_FAILED')
+    expect(sendBatch).not.toHaveBeenCalled()
+  })
+})
+
 describe('chooseHouseholdEmail', () => {
   it('prefers the primary contact, falls back to the first guest with an email, else null', () => {
     expect(

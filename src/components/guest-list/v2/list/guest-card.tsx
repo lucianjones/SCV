@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react'
 import { memo, useCallback } from 'react'
 
 import { Badge } from '~/components/ui/badge'
@@ -9,6 +10,9 @@ type GuestCardProps = {
   onSelectHousehold: (household: HouseholdWithGuests) => void
   isSelected?: boolean
   allTags?: Array<{ id: string; name: string; color?: string | null }>
+  /** In selection mode, clicking toggles the household's checkbox instead of opening details. */
+  selectionMode?: boolean
+  isChecked?: boolean
 }
 
 type RsvpSummary = {
@@ -98,6 +102,8 @@ function GuestCardComponent({
   onSelectHousehold,
   isSelected = false,
   allTags = [],
+  selectionMode = false,
+  isChecked = false,
 }: Readonly<GuestCardProps>) {
   const primaryGuestName = getPrimaryGuestName(household)
   const invitedGuests = household.guests.filter((guest) => !guest.isTagAlong)
@@ -121,11 +127,12 @@ function GuestCardComponent({
       type='button'
       className='w-full text-left'
       aria-label={`Select ${primaryGuestName} household`}
+      aria-pressed={selectionMode ? isChecked : undefined}
       onClick={handleSelect}
     >
       <Card
         className={`transition-colors hover:bg-muted/30 ${
-          isSelected
+          isSelected || isChecked
             ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
             : 'border-border bg-card/90'
         }`}
@@ -133,6 +140,18 @@ function GuestCardComponent({
         <CardContent className='flex flex-col gap-3 p-4'>
           <div className='flex items-start justify-between gap-3'>
             <div className='flex min-w-0 items-start gap-2.5'>
+              {selectionMode ? (
+                <span
+                  aria-hidden='true'
+                  className={`mt-1.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${
+                    isChecked
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border'
+                  }`}
+                >
+                  {isChecked ? <Check className='h-3.5 w-3.5' /> : null}
+                </span>
+              ) : null}
               <span className='flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border/80 bg-muted/60 font-mono text-[0.58rem] text-foreground/75 uppercase tracking-wider'>
                 {initials}
               </span>
@@ -205,7 +224,7 @@ function GuestCardComponent({
 
           <div className='flex items-center justify-end border-border/80 border-t pt-2'>
             <span className='font-mono text-[0.56rem] text-foreground/55 uppercase tracking-wider'>
-              View details →
+              {selectionMode ? (isChecked ? 'Selected' : 'Tap to select') : 'View details →'}
             </span>
           </div>
         </CardContent>

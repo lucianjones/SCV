@@ -6,6 +6,8 @@ import type { HouseholdWithGuests } from '~/server/application/dashboard/dashboa
 const mockToggleGuestForm = jest.fn()
 const mockRefresh = jest.fn()
 const mockHouseholdUpdateMutate = jest.fn()
+const mockBulkDeleteMutate = jest.fn()
+const mockBulkEmailMutate = jest.fn()
 const mockDashboardInvalidate = jest.fn()
 let shouldMutationFail = false
 let mutationError: unknown
@@ -134,6 +136,22 @@ jest.mock('~/trpc/react', () => ({
           isPending: false,
         }),
       },
+      bulkDelete: {
+        useMutation: () => ({
+          mutate: (
+            payload: unknown,
+            options?: { onSuccess?: (data: { deleted: number }) => void }
+          ) => {
+            mockBulkDeleteMutate(payload)
+            options?.onSuccess?.({
+              deleted: (payload as { householdIds: string[] }).householdIds.length,
+            })
+          },
+          isPending: false,
+          reset: jest.fn(),
+          error: null,
+        }),
+      },
       delete: {
         useMutation: () => ({
           mutate: (
@@ -161,6 +179,15 @@ jest.mock('~/trpc/react', () => ({
             .fn()
             .mockResolvedValue({ url: 'http://localhost:3000/save-the-date/token' }),
           isPending: false,
+        }),
+      },
+      sendSaveTheDateEmailsToHouseholds: {
+        useMutation: () => ({
+          mutate: (payload: unknown) => mockBulkEmailMutate(payload),
+          isPending: false,
+          reset: jest.fn(),
+          data: undefined,
+          error: null,
         }),
       },
       sendSaveTheDateEmailToHousehold: {
@@ -449,6 +476,8 @@ describe('GuestsView', () => {
     mockToggleGuestForm.mockReset()
     mockRefresh.mockReset()
     mockHouseholdUpdateMutate.mockReset()
+    mockBulkDeleteMutate.mockReset()
+    mockBulkEmailMutate.mockReset()
     mockDashboardInvalidate.mockReset()
     shouldMutationFail = false
     mutationError = undefined
@@ -1022,6 +1051,139 @@ describe('GuestsView', () => {
         'Another guest already uses one of those email addresses.'
       )
     )
+  })
+
+  describe('bulk selection', () => {
+    const renderTwoHouseholds = () =>
+      render(
+        <GuestsView
+          events={events}
+          households={householdsWithSecondFamily}
+          selectedEventId='all'
+          setPrefillHousehold={jest.fn()}
+          setPrefillEvent={jest.fn()}
+          onImportClick={jest.fn()}
+        />
+      )
+
+    it('selects households without opening the details drawer, and shows the bulk bar', () => {
+      renderTwoHouseholds()
+
+      expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+      fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
+      fireEvent.click(screen.getByRole('button', { name: /select brooke/i }))
+
+      expect(screen.getByRole('region', { name: 'Bulk actions' })).toHaveTextContent(
+        '2 households selected'
+      )
+      expect(screen.queryByText('Unsaved changes')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Edit Contact & Address' })).toBeNull()
+
+      // Clicking again unselects.
+      fireEvent.click(screen.getByRole('button', { name: /select brooke/i }))
+      expect(screen.getByRole('region', { name: 'Bulk actions' })).toHaveTextContent(
+        '1 household selected'
+      )
+    })
+
+    it('selects all visible households and clears them again', () => {
+      renderTwoHouseholds()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Select all 2' }))
+      expect(screen.getByRole('region', { name: 'Bulk actions' })).toHaveTextContent(
+        '2 households selected'
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+      expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull()
+    })
+
+    it('deletes the selected households in one confirmed action and removes them from the list', async () => {
+      renderTwoHouseholds()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+      fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
+      fireEvent.click(screen.getByRole('button', { name: /select brooke/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+      expect(screen.getByText('Delete 2 households?')).toBeInTheDocument()
+      expect(mockBulkDeleteMutate).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete 2 households' }))
+
+      await waitFor(() =>
+        expect(mockBulkDeleteMutate).toHaveBeenCalledWith({
+          householdIds: ['household-1', 'household-2'],
+        })
+      )
+      expect(mockDashboardInvalidate).toHaveBeenCalled()
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: /select alex rivera household/i })).toBeNull()
+        expect(screen.queryByRole('button', { name: /select brooke/i })).toBeNull()
+      })
+      expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull()
+    })
+
+    it('does not delete anything when the confirmation is cancelled', () => {
+      renderTwoHouseholds()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+      fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+      expect(mockBulkDeleteMutate).not.toHaveBeenCalled()
+      expect(screen.getByRole('region', { name: 'Bulk actions' })).toBeInTheDocument()
+    })
+
+    it('emails save the dates to just the selected households, counting those with no email', () => {
+      const withoutBrookeEmail = householdsWithSecondFamily.map((household) =>
+        household.id === 'household-2'
+          ? { ...household, guests: household.guests.map((guest) => ({ ...guest, email: null })) }
+          : household
+      )
+      render(
+        <GuestsView
+          events={events}
+          households={withoutBrookeEmail}
+          selectedEventId='all'
+          setPrefillHousehold={jest.fn()}
+          setPrefillEvent={jest.fn()}
+          onImportClick={jest.fn()}
+        />
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+      fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
+      fireEvent.click(screen.getByRole('button', { name: /select brooke/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Email save the dates' }))
+
+      // Alex's household has emails; Brooke's has none.
+      expect(screen.getByText(/This emails 1 household of the 2 selected/)).toBeInTheDocument()
+      expect(
+        screen.getByText(/1 household will be skipped because no one in them has an email/)
+      ).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Send to 1 household' }))
+      expect(mockBulkEmailMutate).toHaveBeenCalledWith({
+        householdIds: ['household-1', 'household-2'],
+      })
+    })
+
+    it('leaves selection mode and clears the selection when "Done selecting" is pressed', () => {
+      renderTwoHouseholds()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+      fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Done selecting' }))
+
+      expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull()
+      // Normal behaviour is back: clicking opens the drawer.
+      fireEvent.click(screen.getByRole('button', { name: /select alex rivera household/i }))
+      expect(screen.getByRole('button', { name: 'Edit Contact & Address' })).toBeInTheDocument()
+    })
   })
 
   it('should discard dirty changes and restore baseline values', () => {

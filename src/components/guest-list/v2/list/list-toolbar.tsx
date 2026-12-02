@@ -1,4 +1,12 @@
-import { ArrowDown, ArrowUp, ArrowUpDown, LayoutGrid, Table2, Users } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  CheckSquare,
+  LayoutGrid,
+  Table2,
+  Users,
+} from 'lucide-react'
 
 import { Button } from '~/components/ui/button'
 
@@ -23,6 +31,11 @@ type ListToolbarProps = {
   onWorkflowModeChange?: (mode: WorkflowMode) => void
   sortStateLabel?: string
   activeSort?: ActiveSort
+  /** Multi-select for bulk actions. Omit `onToggleSelectionMode` to hide the control. */
+  selectionMode?: boolean
+  onToggleSelectionMode?: () => void
+  selectedCount?: number
+  onSelectAll?: () => void
 }
 
 function SortIcon({ active, direction }: { active: boolean; direction?: SortDirection }) {
@@ -42,6 +55,10 @@ export function ListToolbar({
   onWorkflowModeChange,
   sortStateLabel,
   activeSort,
+  selectionMode = false,
+  onToggleSelectionMode,
+  selectedCount = 0,
+  onSelectAll,
 }: Readonly<ListToolbarProps>) {
   const isFiltered =
     totalUnfilteredHouseholds !== undefined && totalUnfilteredHouseholds > totalHouseholds
@@ -63,6 +80,34 @@ export function ListToolbar({
       </div>
 
       <div className='flex flex-wrap items-center gap-2'>
+        {onToggleSelectionMode ? (
+          <>
+            <Button
+              type='button'
+              variant={selectionMode ? 'default' : 'outline'}
+              size='sm'
+              onClick={onToggleSelectionMode}
+              aria-pressed={selectionMode}
+              className='font-sans text-sm normal-case tracking-normal'
+            >
+              <CheckSquare className='mr-2 h-3 w-3' aria-hidden='true' />
+              {selectionMode ? 'Done selecting' : 'Select'}
+            </Button>
+            {selectionMode && onSelectAll ? (
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                onClick={onSelectAll}
+                className='font-sans text-sm normal-case tracking-normal'
+              >
+                {selectedCount === totalHouseholds && totalHouseholds > 0
+                  ? 'Clear all'
+                  : `Select all ${totalHouseholds}`}
+              </Button>
+            ) : null}
+          </>
+        ) : null}
         {onWorkflowModeChange ? (
           <WorkflowModeToggle
             workflowMode={workflowMode}

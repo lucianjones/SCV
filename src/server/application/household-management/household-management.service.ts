@@ -328,6 +328,24 @@ export class HouseholdManagementService {
     return deletedHousehold.id
   }
 
+  /**
+   * Delete a selection of households (and their guests). Only households in this wedding are
+   * touched; ids from anywhere else are ignored, so the returned count can be lower than asked.
+   */
+  async bulkDeleteHouseholds(
+    ctx: AuthzContext,
+    householdIds: string[],
+    weddingId: string
+  ): Promise<{ deleted: number }> {
+    requirePermission(ctx, { guest: ['delete'] })
+
+    const deleted = await this.householdRepo.deleteManyInWedding(
+      [...new Set(householdIds)],
+      weddingId
+    )
+    return { deleted }
+  }
+
   async bulkCreateHouseholds(
     ctx: AuthzContext,
     weddingId: string,

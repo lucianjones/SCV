@@ -37,6 +37,7 @@ import {
   mockBelongsToWedding,
   mockCreateWithGifts,
   mockDelete,
+  mockDeleteManyInWedding,
   mockHousehold,
   mockUpdate,
   resetMocks as resetHouseholdMocks,
@@ -344,6 +345,34 @@ describe('HouseholdManagementService', () => {
     expect(deletedId).toBe('household-123')
     expect(mockBelongsToWeddingFn).toHaveBeenCalledWith('household-123', 'wedding-123')
     expect(mockDelete).toHaveBeenCalledWith('household-123')
+  })
+
+  it('bulk deletes the selected households within the wedding and reports how many', async () => {
+    mockDeleteManyInWedding.mockResolvedValue(2)
+
+    const result = await service.bulkDeleteHouseholds(
+      actorContext,
+      ['household-1', 'household-2', 'household-1'],
+      'wedding-123'
+    )
+
+    expect(result).toEqual({ deleted: 2 })
+    expect(mockRequirePermission).toHaveBeenCalledWith(actorContext, { guest: ['delete'] })
+    expect(mockDeleteManyInWedding).toHaveBeenCalledWith(
+      ['household-1', 'household-2'],
+      'wedding-123'
+    )
+  })
+
+  it('bulk delete is refused without delete permission', async () => {
+    mockRequirePermission.mockImplementation(() => {
+      throw new TRPCError({ code: 'FORBIDDEN' })
+    })
+
+    await expect(
+      service.bulkDeleteHouseholds(actorContext, ['household-1'], 'wedding-123')
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect(mockDeleteManyInWedding).not.toHaveBeenCalled()
   })
 
   it('bulk create continues after non-authz errors and returns counts', async () => {

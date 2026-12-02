@@ -114,6 +114,7 @@ export const mockCreate = jest.fn()
 export const mockCreateWithGifts = jest.fn()
 export const mockUpdate = jest.fn()
 export const mockDelete = jest.fn()
+export const mockDeleteManyInWedding = jest.fn()
 export const mockSearch = jest.fn()
 export const mockExists = jest.fn()
 export const mockBelongsToWedding = jest.fn()
@@ -128,6 +129,7 @@ export const HouseholdRepository = jest.fn().mockImplementation(() => ({
   createWithGifts: mockCreateWithGifts,
   update: mockUpdate,
   delete: mockDelete,
+  deleteManyInWedding: mockDeleteManyInWedding,
   search: mockSearch,
   exists: mockExists,
   belongsToWedding: mockBelongsToWedding,
@@ -144,6 +146,7 @@ export const resetMocks = (): void => {
   mockCreateWithGifts.mockReset()
   mockUpdate.mockReset()
   mockDelete.mockReset()
+  mockDeleteManyInWedding.mockReset()
   mockSearch.mockReset()
   mockExists.mockReset()
   mockBelongsToWedding.mockReset()

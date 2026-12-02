@@ -5,6 +5,7 @@ import { TRPCError } from '@trpc/server'
 
 import type { TemplatedEmail, TemplatedEmailBatchResult } from '~/lib/email'
 import { pickCeremonyEvent } from '~/lib/events/ceremony'
+import { chooseHouseholdEmail } from '~/lib/households/household-email'
 import { logger } from '~/lib/observability/logger'
 import type { HouseholdInviteService } from '~/server/application/household-invite/household-invite.service'
 import type { AuthzContext } from '~/server/authz/authorization.types'
@@ -38,17 +39,7 @@ const VARIABLE_NAME = 'SAVE_THE_DATE_URL'
 
 type Recipient = { householdId: string; email: string }
 
-/**
- * The address a household's save the date goes to: the primary contact's email when they have
- * one, otherwise the first household member who has an email.
- */
-export const chooseHouseholdEmail = (
-  guests: Array<{ email: string | null; isPrimaryContact: boolean }>
-): string | null => {
-  const withEmail = guests.filter((guest) => guest.email?.trim())
-  const chosen = withEmail.find((guest) => guest.isPrimaryContact) ?? withEmail[0]
-  return chosen?.email?.trim() || null
-}
+export { chooseHouseholdEmail }
 
 /**
  * Sends the Resend save-the-date template to every household that is invited to the ceremony and
@@ -95,6 +86,61 @@ export class SaveTheDateEmailService {
     }
 
     const { recipients, skippedNoEmail } = await this.findRecipients(weddingId)
+    return this.deliver(weddingId, templateId, recipients, skippedNoEmail, input.baseUrl)
+  }
+
+  /**
+   * Emails the save the date to a chosen group of households. Unlike the all-households send,
+   * this does not require an invitation to the ceremony: the couple picked these households.
+   * Households with no email address are counted as skipped.
+   */
+  async sendToHouseholds(
+    ctx: AuthzContext,
+    weddingId: string,
+    input: { householdIds: string[]; baseUrl: string }
+  ): Promise<SaveTheDateEmailResult> {
+    requirePermission(ctx, { guest_invitation: ['send'] })
+
+    const templateId = this.deps.getTemplateId()
+    if (!this.deps.isEmailConfigured() || !templateId) {
+      throw new TRPCError({
+        code: 'PRECONDITION_FAILED',
+        message:
+          'Save-the-date emails are not set up. Add RESEND_API_KEY and RESEND_SAVE_THE_DATE_TEMPLATE_ID to your environment.',
+      })
+    }
+
+    const households = await this.db.household.findMany({
+      where: { id: { in: [...new Set(input.householdIds)] }, weddingId },
+      orderBy: { id: 'asc' },
+      select: {
+        id: true,
+        guests: {
+          orderBy: { id: 'asc' },
+          select: { email: true, isPrimaryContact: true },
+        },
+      },
+    })
+
+    const recipients: Recipient[] = []
+    let skippedNoEmail = 0
+    for (const household of households) {
+      const email = chooseHouseholdEmail(household.guests)
+      if (email) recipients.push({ householdId: household.id, email })
+      else skippedNoEmail += 1
+    }
+
+    return this.deliver(weddingId, templateId, recipients, skippedNoEmail, input.baseUrl)
+  }
+
+  /** Builds each recipient's link and sends the batch. Shared by the all and selected sends. */
+  private async deliver(
+    weddingId: string,
+    templateId: string,
+    recipients: Recipient[],
+    skippedNoEmail: number,
+    baseUrl: string
+  ): Promise<SaveTheDateEmailResult> {
     if (recipients.length === 0) {
       return { sent: 0, failed: 0, skippedNoEmail, errors: [] }
     }
@@ -102,7 +148,7 @@ export class SaveTheDateEmailService {
     const urls = await this.inviteService.ensureInviteLinks(
       weddingId,
       recipients.map((recipient) => recipient.householdId),
-      input.baseUrl
+      baseUrl
     )
 
     const emails: TemplatedEmail[] = []

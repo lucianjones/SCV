@@ -92,6 +92,16 @@ export const deleteHouseholdSchema = z.object({
 })
 
 /**
+ * Schema for acting on a selection of households (bulk delete, bulk email)
+ */
+export const householdIdsSchema = z.object({
+  householdIds: z
+    .array(z.string().min(1, 'Household ID is required'))
+    .min(1, 'Select at least one household')
+    .max(500, 'Cannot act on more than 500 households at once'),
+})
+
+/**
  * Schema for searching households
  */
 export const searchHouseholdSchema = z.object({
@@ -130,6 +140,7 @@ export type GiftInputSchemaInput = z.infer<typeof giftInputSchema>
 export type CreateHouseholdSchemaInput = z.infer<typeof createHouseholdSchema>
 export type UpdateHouseholdSchemaInput = z.infer<typeof updateHouseholdSchema>
 export type DeleteHouseholdSchemaInput = z.infer<typeof deleteHouseholdSchema>
+export type HouseholdIdsSchemaInput = z.infer<typeof householdIdsSchema>
 export type SearchHouseholdSchemaInput = z.infer<typeof searchHouseholdSchema>
 export type PublicSearchHouseholdSchemaInput = z.infer<typeof publicSearchHouseholdSchema>
 export type HouseholdIdSchemaInput = z.infer<typeof householdIdSchema>

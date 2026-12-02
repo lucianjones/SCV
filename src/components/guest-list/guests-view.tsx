@@ -14,6 +14,7 @@ import type { Event, EventFormData, FormInvites } from '~/app/utils/shared-types
 import { useToggleEventForm } from '~/components/contexts/event-form-context'
 import { useToggleGuestForm } from '~/components/contexts/guest-form-context'
 import type { HouseholdFormData } from '~/components/forms/guest-form.schema'
+import { BulkActionBar } from '~/components/guest-list/bulk-action-bar'
 import {
   type DrawerDraft,
   GuestDetailPanelContent,
@@ -73,6 +74,8 @@ export default function GuestsView({
   const [partySort, setPartySort] = useState<'none' | 'ascending' | 'descending'>('none')
   const [selectedHouseholdId, setSelectedHouseholdId] = useState<string | undefined>()
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+  const [selectionMode, setSelectionMode] = useState(false)
+  const [checkedHouseholdIds, setCheckedHouseholdIds] = useState<ReadonlySet<string>>(new Set())
   const [viewMode, setViewMode] = useState<ViewMode>('cards')
   const [workflowMode, setWorkflowMode] = useState<WorkflowMode>('households')
   const [showDiscardDialog, setShowDiscardDialog] = useState(false)
@@ -164,6 +167,45 @@ export default function GuestsView({
 
     return filteredHouseholds
   }, [filteredHouseholds, nameSort, partySort])
+
+  // Bulk actions only ever apply to households that are selected AND currently visible, so a
+  // search or filter change can never leave an unseen household in the selection.
+  const visibleCheckedHouseholds = useMemo(() => {
+    const canonicalById = new Map(allHouseholds.map((household) => [household.id, household]))
+    return sortedHouseholds
+      .filter((household) => checkedHouseholdIds.has(household.id))
+      .map((household) => canonicalById.get(household.id) ?? household)
+  }, [allHouseholds, checkedHouseholdIds, sortedHouseholds])
+
+  const toggleHouseholdChecked = useCallback((householdId: string) => {
+    setCheckedHouseholdIds((previous) => {
+      const next = new Set(previous)
+      if (next.has(householdId)) next.delete(householdId)
+      else next.add(householdId)
+      return next
+    })
+  }, [])
+
+  const toggleSelectionMode = useCallback(() => {
+    setSelectionMode((previous) => !previous)
+    setCheckedHouseholdIds(new Set())
+  }, [])
+
+  const selectAllVisible = useCallback(() => {
+    setCheckedHouseholdIds((previous) =>
+      previous.size === sortedHouseholds.length &&
+      sortedHouseholds.every((household) => previous.has(household.id))
+        ? new Set()
+        : new Set(sortedHouseholds.map((household) => household.id))
+    )
+  }, [sortedHouseholds])
+
+  const handleBulkDeleted = useCallback((deletedIds: string[]) => {
+    const deleted = new Set(deletedIds)
+    setFilteredHouseholds((previous) => previous.filter((household) => !deleted.has(household.id)))
+    setCheckedHouseholdIds(new Set())
+    setSelectionMode(false)
+  }, [])
 
   const householdNumberMap = useMemo(() => {
     const map = new Map<string, number>()
@@ -703,6 +745,10 @@ export default function GuestsView({
           onWorkflowModeChange={setWorkflowMode}
           sortStateLabel={sortStateLabel}
           activeSort={activeSort}
+          selectionMode={selectionMode}
+          onToggleSelectionMode={toggleSelectionMode}
+          selectedCount={visibleCheckedHouseholds.length}
+          onSelectAll={selectAllVisible}
         />
         {sortedHouseholds.length === 0 ? (
           <AsyncState isEmpty emptyText='No households yet' />
@@ -711,18 +757,38 @@ export default function GuestsView({
             households={sortedHouseholds}
             householdNumberMap={householdNumberMap}
             selectedHouseholdId={selectedHouseholdId}
-            onSelectHousehold={handleSelectHousehold}
+            onSelectHousehold={
+              selectionMode
+                ? (household) => toggleHouseholdChecked(household.id)
+                : handleSelectHousehold
+            }
             allTags={allTags}
+            selectionMode={selectionMode}
+            checkedHouseholdIds={checkedHouseholdIds}
           />
         ) : (
           <GuestCardsList
             households={sortedHouseholds}
             selectedHouseholdId={selectedHouseholdId}
-            onSelectHousehold={handleSelectHousehold}
+            onSelectHousehold={
+              selectionMode
+                ? (household) => toggleHouseholdChecked(household.id)
+                : handleSelectHousehold
+            }
             allTags={allTags}
+            selectionMode={selectionMode}
+            checkedHouseholdIds={checkedHouseholdIds}
           />
         )}
       </div>
+
+      {selectionMode ? (
+        <BulkActionBar
+          households={visibleCheckedHouseholds}
+          onClearSelection={() => setCheckedHouseholdIds(new Set())}
+          onDeleted={handleBulkDeleted}
+        />
+      ) : null}
 
       <GuestDetailDrawer
         open={isDrawerOpen && selectedHousehold !== undefined}

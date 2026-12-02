@@ -10,6 +10,8 @@ type GuestCardsListProps = {
   selectedHouseholdId?: string
   emptyMessage?: string
   allTags?: Array<{ id: string; name: string; color?: string | null }>
+  selectionMode?: boolean
+  checkedHouseholdIds?: ReadonlySet<string>
 }
 
 function GuestCardsListComponent({
@@ -18,6 +20,8 @@ function GuestCardsListComponent({
   selectedHouseholdId,
   emptyMessage = 'No households yet',
   allTags = [],
+  selectionMode = false,
+  checkedHouseholdIds,
 }: Readonly<GuestCardsListProps>) {
   if (households.length === 0) {
     return (
@@ -36,8 +40,10 @@ function GuestCardsListComponent({
           key={household.id}
           household={household}
           onSelectHousehold={onSelectHousehold}
-          isSelected={selectedHouseholdId === household.id}
+          isSelected={!selectionMode && selectedHouseholdId === household.id}
           allTags={allTags}
+          selectionMode={selectionMode}
+          isChecked={checkedHouseholdIds?.has(household.id) ?? false}
         />
       ))}
     </div>
